@@ -6,9 +6,9 @@ import { Amount, ChipButton, Panel } from "@/components/panel"
 import { Button } from "@/components/ui/button"
 import { GlassToggleGroup, GlassToggleGroupItem } from "@/components/ui/glasscn/glass-toggle-group"
 import { Input } from "@/components/ui/input"
-import { parsePlan, type BucketUnit, type Plan } from "@/lib/finance-data"
+import { parsePlan, TAX_BUCKET, type BucketUnit, type Plan } from "@/lib/finance-data"
 import { formatMoney, formatPercent } from "@/lib/format"
-import { formatBucketValue, isFixedBucket, splitPaycheck } from "@/lib/plan"
+import { activeBuckets, formatBucketValue, isFixedBucket, splitPaycheck } from "@/lib/plan"
 import { cn } from "@/lib/utils"
 
 const MAX_BUCKETS = 8
@@ -42,7 +42,7 @@ function convert(text: string, to: BucketUnit, typicalPaycheck: number) {
 }
 
 const totalOf = (plan: Plan, unit: BucketUnit) =>
-  plan.buckets.filter((bucket) => bucket.unit === unit).reduce((sum, bucket) => sum + bucket.value, 0)
+  activeBuckets(plan).filter((bucket) => bucket.unit === unit).reduce((sum, bucket) => sum + bucket.value, 0)
 
 function describeSplit(plan: Plan, typicalPaycheck: number) {
   const percent = totalOf(plan, "percent")
@@ -93,7 +93,7 @@ function PlanEditor({ plan, typicalPaycheck, onDone, onSave }: { plan: Plan; typ
       }}
     >
       <ul className="flex flex-col gap-2">
-        {draft.buckets.map((bucket) => (
+        {draft.buckets.filter((bucket) => !(plan.taxes.withheld && bucket.id === TAX_BUCKET)).map((bucket) => (
           <li key={bucket.id} className="grid grid-cols-[1fr_auto_96px_32px] items-center gap-2">
             <Input
               value={bucket.label}
@@ -202,7 +202,7 @@ export function PlanPanel({ plan, typicalPaycheck, monthlyPay, paychecksPerMonth
   const [editing, setEditing] = useState(false)
   const perPaycheck = splitPaycheck(typicalPaycheck, plan)
   const perMonth = splitPaycheck(monthlyPay, plan, paychecksPerMonth)
-  const allPercent = plan.buckets.every((bucket) => bucket.unit === "percent")
+  const allPercent = activeBuckets(plan).every((bucket) => bucket.unit === "percent")
   const spendingTag = allPercent
     ? `${round1(100 - totalOf(plan, "percent"))}%`
     : typicalPaycheck
@@ -225,13 +225,13 @@ export function PlanPanel({ plan, typicalPaycheck, monthlyPay, paychecksPerMonth
             <span className="w-24 text-right">Per month</span>
           </div>
           <ul className="flex flex-col divide-y divide-hairline">
-            {plan.buckets.map((bucket, index) => (
+            {perPaycheck.buckets.map((bucket, index) => (
               <li key={bucket.id} className="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-6 py-3">
                 <span className="min-w-0">
                   <span className="text-[14px] text-ink">{bucket.label}</span>
                   <span className="ml-2 font-mono text-[12px] text-ink-3">{formatBucketValue(bucket)}</span>
                 </span>
-                <Amount value={perPaycheck.buckets[index].amount} className="w-24 text-right text-[14px] text-ink-2" />
+                <Amount value={bucket.amount} className="w-24 text-right text-[14px] text-ink-2" />
                 <Amount value={perMonth.buckets[index].amount} className="w-24 text-right text-[14px] text-ink-2" />
               </li>
             ))}

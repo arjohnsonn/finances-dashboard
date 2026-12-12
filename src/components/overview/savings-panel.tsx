@@ -6,9 +6,17 @@ const TAX_COLOR = "var(--cobalt)"
 const EMERGENCY_COLOR = "rgb(51 140 237 / 0.45)"
 const FREE_COLOR = "var(--bar)"
 
-type SavingsPanelProps = { savings: number; split: SavingsSplit; monthlySpending: number; emergencyMonths: number; hasSavings: boolean; className?: string }
+type SavingsPanelProps = {
+  savings: number
+  split: SavingsSplit
+  monthlySpending: number
+  emergencyMonths: number
+  hasSavings: boolean
+  taxesWithheld: boolean
+  className?: string
+}
 
-export function SavingsPanel({ savings, split, monthlySpending, emergencyMonths, hasSavings, className }: SavingsPanelProps) {
+export function SavingsPanel({ savings, split, monthlySpending, emergencyMonths, hasSavings, taxesWithheld, className }: SavingsPanelProps) {
   if (!hasSavings)
     return (
       <Panel title="Savings" className={className}>
@@ -17,7 +25,7 @@ export function SavingsPanel({ savings, split, monthlySpending, emergencyMonths,
     )
 
   const segments = [
-    { key: "tax", label: "Held for taxes", value: split.tax, color: TAX_COLOR },
+    ...(taxesWithheld ? [] : [{ key: "tax", label: "Held for taxes", value: split.tax, color: TAX_COLOR }]),
     { key: "emergency", label: "Emergency fund", value: split.emergency, color: EMERGENCY_COLOR },
     { key: "free", label: "Other savings", value: split.free, color: FREE_COLOR },
   ]
@@ -27,7 +35,7 @@ export function SavingsPanel({ savings, split, monthlySpending, emergencyMonths,
     <Panel title="Savings" className={className}>
       <p className="text-[48px] leading-none font-medium tracking-[-0.02em] text-ink">{formatMoney(savings)}</p>
 
-      <div className="mt-6 flex h-3 w-full overflow-hidden rounded-full bg-white/[0.05]" role="img" aria-label="Savings split between taxes, emergency fund and other savings">
+      <div className="mt-6 flex h-3 w-full overflow-hidden rounded-full bg-white/[0.05]" role="img" aria-label={taxesWithheld ? "Savings split between emergency fund and other savings" : "Savings split between taxes, emergency fund and other savings"}>
         {segments.map((segment) =>
           segment.value > 0 ? <div key={segment.key} style={{ width: `${(segment.value / Math.max(savings, 1)) * 100}%`, background: segment.color }} /> : null,
         )}

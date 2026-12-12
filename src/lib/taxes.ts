@@ -36,7 +36,7 @@ type TaxInput = { ledger: Ledger; paychecks: Transaction[]; projected: PayEvent[
 export function buildTaxes({ ledger, paychecks, projected, settings, today }: TaxInput): TaxOutlook {
   const thisYear = yearOf(today)
   const year = today <= filingDay(thisYear - 1) ? thisYear - 1 : thisYear
-  const taxOn = (pay: number) => federalTax(pay, settings.expenses, settings.deductions, year)
+  const taxOn = (pay: number) => federalTax({ pay, expenses: settings.expenses, deductions: settings.deductions, status: settings.filingStatus, year })
 
   const payToDate = paychecks
     .filter((paycheck) => paycheck.date >= `${year}-01-01` && paycheck.date <= `${year}-12-31` && paycheck.date <= today)
@@ -53,6 +53,7 @@ export function buildTaxes({ ledger, paychecks, projected, settings, today }: Ta
     )
     .map((transaction) => toPayment(transaction, settings))
   const paid = -payments.filter((payment) => payment.year === year).reduce((sum, payment) => sum + payment.transaction.amount, 0)
+  const owed = (tax: FederalTax) => (settings.withheld ? 0 : Math.max(0, tax.total - paid))
   const estimated = taxOn(payToDate)
 
   return {
@@ -62,7 +63,7 @@ export function buildTaxes({ ledger, paychecks, projected, settings, today }: Ta
     estimated,
     payments,
     paid,
-    reserve: Math.max(0, estimated.total - paid),
-    due: { date: filingDay(year), projectedPay, amount: Math.max(0, taxOn(payToDate + projectedPay).total - paid) },
+    reserve: owed(estimated),
+    due: { date: filingDay(year), projectedPay, amount: owed(taxOn(payToDate + projectedPay)) },
   }
 }

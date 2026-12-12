@@ -2,7 +2,7 @@ import { isCounted } from "@/lib/categories"
 import { addDays, daysBetween, MONTH_DAYS } from "@/lib/dates"
 import type { LinkedAccount, Plan } from "@/lib/finance-data"
 import { sourceKey, type IncomeSource, type PayEvent } from "@/lib/income"
-import { splitPaycheck } from "@/lib/plan"
+import { activeBuckets, splitPaycheck } from "@/lib/plan"
 import type { Subscription } from "@/lib/subscriptions"
 import type { TaxOutlook } from "@/lib/taxes"
 import type { Category, Ledger } from "@/lib/types"
@@ -133,7 +133,7 @@ export function buildForecast({ ledger, balances, sources, pay, subscriptions, t
   const dailyIrregularPay = irregularTotal / basisDays
   const weeklyDeviation = weeklySpread(spendByDay, basisStart, today)
 
-  const percentKept = 1 - plan.buckets.filter((bucket) => bucket.unit === "percent").reduce((sum, bucket) => sum + bucket.value, 0) / 100
+  const percentKept = 1 - activeBuckets(plan).filter((bucket) => bucket.unit === "percent").reduce((sum, bucket) => sum + bucket.value, 0) / 100
   const events = withAccounts(
     [
       ...pay.flatMap((event) => {

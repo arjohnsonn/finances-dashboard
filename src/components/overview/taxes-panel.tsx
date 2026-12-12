@@ -3,14 +3,22 @@ import { toast } from "sonner"
 
 import { Amount, ChipButton, NumberInput, Panel } from "@/components/panel"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { GlassToggleGroup, GlassToggleGroupItem } from "@/components/ui/glasscn/glass-toggle-group"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { daysBetween } from "@/lib/dates"
-import { parsePlan, type Plan } from "@/lib/finance-data"
+import { FILING_STATUSES, parsePlan, type FilingStatus, type Plan } from "@/lib/finance-data"
 import { formatIn, formatMoney, formatShortDay } from "@/lib/format"
 import type { TaxOutlook, TaxPayment } from "@/lib/taxes"
 import { cn } from "@/lib/utils"
 
 type SavePlan = (plan: Plan) => Promise<boolean>
+
+const FILING_LABELS: Record<FilingStatus, string> = { single: "Single", joint: "Married filing jointly", head: "Head of household" }
+
+const FILING_NOTES: Record<FilingStatus, string> = { single: "filing single", joint: "married filing jointly", head: "head of household" }
+
+const filingItems = FILING_STATUSES.map((status) => ({ value: status, label: FILING_LABELS[status] }))
 
 function Stat({ label, value, note, tone }: { label: string; value: string; note?: string; tone?: "loss" }) {
   return (
@@ -40,10 +48,12 @@ function dueNote(due: TaxOutlook["due"], daysLeft: number) {
 const toAmount = (text: string) => (text.trim() === "" ? 0 : Number(text.replace(/[$,\s]/g, "")))
 
 function TaxSettingsEditor({ plan, onSave, onDone }: { plan: Plan; onSave: SavePlan; onDone: () => void }) {
+  const [withheld, setWithheld] = useState(plan.taxes.withheld)
+  const [filingStatus, setFilingStatus] = useState(plan.taxes.filingStatus)
   const [expenses, setExpenses] = useState(String(plan.taxes.expenses))
   const [deductions, setDeductions] = useState(String(plan.taxes.deductions))
   const [saving, setSaving] = useState(false)
-  const parsed = parsePlan({ ...plan, taxes: { ...plan.taxes, expenses: toAmount(expenses), deductions: toAmount(deductions) } })
+  const parsed = parsePlan({ ...plan, taxes: { ...plan.taxes, withheld, filingStatus, expenses: toAmount(expenses), deductions: toAmount(deductions) } })
   const error = typeof parsed === "string" ? parsed : null
 
   const save = async () => {
@@ -64,8 +74,37 @@ function TaxSettingsEditor({ plan, onSave, onDone }: { plan: Plan; onSave: SaveP
         void save()
       }}
     >
-      <MoneyField label="Business expenses" value={expenses} onChange={setExpenses} />
-      <MoneyField label="Other deductions" value={deductions} onChange={setDeductions} />
+      <label className="flex items-start gap-2.5 text-[14px]">
+        <Checkbox checked={withheld} onCheckedChange={setWithheld} className="mt-0.5" />
+        <span className="min-w-0">
+          <span className="text-ink">My employer withholds taxes from my pay</span>
+          <span className="block text-[13px] leading-5 text-ink-3">Leave this off if you&apos;re paid as a contractor on a 1099</span>
+        </span>
+      </label>
+      {!withheld && (
+        <>
+          <div className="flex items-center justify-between gap-4 text-[14px] text-ink-2">
+            <span className="shrink-0">Filing status</span>
+            <Select items={filingItems} value={filingStatus} onValueChange={(status) => status && setFilingStatus(status as FilingStatus)}>
+              <SelectTrigger className="glass-control h-9 w-full max-w-56 rounded-lg border-white/[0.09] px-3 text-[14px] dark:bg-white/[0.05]" aria-label="Filing status">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="glass-popover rounded-xl p-1 ring-0" alignItemWithTrigger={false}>
+                {filingItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value} className="rounded-lg px-2.5 py-1.5 text-[13px]">
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {filingStatus === "joint" && (
+            <p className="-mt-2 text-[13px] leading-5 text-ink-3">Only your pay is counted, so the estimate runs low if your spouse earns too</p>
+          )}
+          <MoneyField label="Business expenses" value={expenses} onChange={setExpenses} />
+          <MoneyField label="Other deductions" value={deductions} onChange={setDeductions} />
+        </>
+      )}
       {error && (
         <p className="text-[13px] text-loss" role="alert">
           {error}
@@ -134,17 +173,23 @@ type TaxesPanelProps = { taxes: TaxOutlook; plan: Plan; today: string; onSave: S
 export function TaxesPanel({ taxes, plan, today, onSave, className }: TaxesPanelProps) {
   const [editing, setEditing] = useState(false)
   const { due, year, rulesYear, estimated } = taxes
+  const { withheld, filingStatus } = plan.taxes
   const daysLeft = daysBetween(today, due.date)
+  const filing = `Federal, ${FILING_NOTES[filingStatus]}`
 
   return (
     <Panel
       title={`Taxes for ${year}`}
-      description={rulesYear === year ? "Federal, filing single" : `Federal, filing single, using ${rulesYear} tax rules`}
+      description={withheld ? "Withheld by your employer" : rulesYear === year ? filing : `${filing}, using ${rulesYear} tax rules`}
       action={!editing && <ChipButton onClick={() => setEditing(true)}>Edit</ChipButton>}
       className={className}
     >
       {editing ? (
         <TaxSettingsEditor plan={plan} onSave={onSave} onDone={() => setEditing(false)} />
+      ) : withheld ? (
+        <p className="text-[14px] leading-6 text-ink-2">
+          Your employer takes federal tax out of each paycheck, so nothing is set aside for April. Turn this off under Edit if you&apos;re paid on a 1099.
+        </p>
       ) : (
         <>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-5 border-b border-hairline pb-6">

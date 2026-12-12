@@ -88,6 +88,7 @@ function OverviewView({ state, outlook, finances }: { state: FinanceState; outlo
         monthlySpending={outlook.monthlySpending}
         emergencyMonths={state.plan.emergencyMonths}
         hasSavings={hasSavings}
+        taxesWithheld={state.plan.taxes.withheld}
         className="lg:col-span-6"
       />
     </div>

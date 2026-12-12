@@ -12,8 +12,10 @@ export type SavingsSplit = { tax: number; emergency: number; free: number; emerg
 
 export const formatBucketValue = (bucket: Bucket) => (bucket.unit === "percent" ? `${bucket.value}%` : formatMoney(bucket.value))
 
+export const activeBuckets = (plan: Plan) => (plan.taxes.withheld ? plan.buckets.filter((bucket) => bucket.id !== TAX_BUCKET) : plan.buckets)
+
 export function splitPaycheck(amount: number, plan: Plan, paychecks = 1) {
-  const buckets: BucketShare[] = plan.buckets.map((bucket) => ({
+  const buckets: BucketShare[] = activeBuckets(plan).map((bucket) => ({
     ...bucket,
     amount: bucket.unit === "percent" ? (amount * bucket.value) / 100 : bucket.value * paychecks,
   }))

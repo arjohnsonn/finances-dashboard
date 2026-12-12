@@ -44,7 +44,11 @@ export type BucketUnit = "percent" | "dollars"
 
 export type Bucket = { id: string; label: string; unit: BucketUnit; value: number }
 
-export type TaxSettings = { expenses: number; deductions: number; paymentYears: Record<string, number> }
+export const FILING_STATUSES = ["single", "joint", "head"] as const
+
+export type FilingStatus = (typeof FILING_STATUSES)[number]
+
+export type TaxSettings = { withheld: boolean; filingStatus: FilingStatus; expenses: number; deductions: number; paymentYears: Record<string, number> }
 
 export type HourlyPay = { rate: number; minHours: number; maxHours: number; overtimeAfter: number; overtimeRate: number }
 
@@ -87,7 +91,7 @@ export const DEFAULT_PLAN: Plan = {
   ],
   emergencyMonths: 3,
   paySources: null,
-  taxes: { expenses: 0, deductions: 0, paymentYears: {} },
+  taxes: { withheld: false, filingStatus: "single", expenses: 0, deductions: 0, paymentYears: {} },
   hourly: null,
   cuts: {},
 }
@@ -147,6 +151,11 @@ function parseTaxSettings(value: unknown): TaxSettings | string {
   if (value === undefined) return { ...DEFAULT_PLAN.taxes, paymentYears: {} }
   if (!isRecord(value)) return "The tax settings are invalid"
 
+  const withheld = value.withheld ?? false
+  if (typeof withheld !== "boolean") return "The tax withholding setting is invalid"
+  const filingStatus = value.filingStatus ?? "single"
+  if (!FILING_STATUSES.includes(filingStatus as FilingStatus)) return "Pick a filing status"
+
   const expenses = parseTaxAmount(value.expenses, "Business expenses")
   if (typeof expenses === "string") return expenses
   const deductions = parseTaxAmount(value.deductions, "Other deductions")
@@ -161,7 +170,7 @@ function parseTaxSettings(value: unknown): TaxSettings | string {
     paymentYears[key] = year
   }
 
-  return { expenses, deductions, paymentYears }
+  return { withheld, filingStatus: filingStatus as FilingStatus, expenses, deductions, paymentYears }
 }
 
 export function parsePlan(value: unknown): Plan | string {
