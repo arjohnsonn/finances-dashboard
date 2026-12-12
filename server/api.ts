@@ -6,7 +6,18 @@ import type { Connect, Plugin } from "vite"
 import { parsePlan, type FinanceState, type NewItem } from "../src/lib/finance-data.ts"
 import { parseCredit } from "../src/lib/credit-data.ts"
 import { createLinkToken, createPlaid, describeProblem, fetchItemUpdate, isGone, plaidErrorOf, type ItemUpdate } from "./plaid.ts"
-import { clientIp, hasSession, MIN_PASSWORD_LENGTH, MIN_SECRET_LENGTH, passwordMatches, sessionCookie, signedOutCookie } from "./auth.ts"
+import {
+  clearedOAuthCookie,
+  finishGoogleSignIn,
+  MIN_SECRET_LENGTH,
+  parseAllowedEmails,
+  sessionCookie,
+  sessionEmail,
+  signedOutCookie,
+  startGoogleSignIn,
+  type GoogleAuth,
+  type SignInProblem,
+} from "./auth.ts"
 import { createDatabaseStore, parseTokenKey } from "./database.ts"
 import { createFileStore, type Data, type StoredItem } from "./store.ts"
 
@@ -50,6 +61,20 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   } catch {
     throw new HttpError(400, "The request body isn't valid JSON")
   }
+}
+
+function redirect(res: ServerResponse, location: string) {
+  res.statusCode = 302
+  res.setHeader("Location", location)
+  res.setHeader("Cache-Control", "no-store")
+  res.end()
+}
+
+function continueTo(res: ServerResponse, path: string) {
+  res.statusCode = 200
+  res.setHeader("Content-Type", "text/html; charset=utf-8")
+  res.setHeader("Cache-Control", "no-store")
+  res.end(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${path}"><title>Finances</title><a href="${path}">Continue</a>`)
 }
 
 function send(req: IncomingMessage, res: ServerResponse, status: number, body: unknown) {
@@ -99,24 +124,29 @@ export function createFinanceApi(env: Env) {
   const secret = env.PLAID_SECRET?.trim()
   const sample = env.FINANCES_SAMPLE === "1"
   const environment = sample ? "sample" : env.PLAID_ENV?.trim() || "production"
-  const behindVercel = Boolean(env.VERCEL)
   const databaseUrl = env.DATABASE_URL?.trim()
   const redirectUri = env.PLAID_REDIRECT_URI?.trim() || undefined
-  const hosted = behindVercel || Boolean(databaseUrl)
+  const hosted = Boolean(env.VERCEL) || Boolean(databaseUrl)
   const tokenKey = parseTokenKey(env.TOKEN_KEY)
-  const appPassword = env.APP_PASSWORD ?? ""
-  const sessionSecret = env.SESSION_SECRET ?? ""
+  const google: GoogleAuth = {
+    clientId: env.GOOGLE_CLIENT_ID?.trim() ?? "",
+    clientSecret: env.GOOGLE_CLIENT_SECRET?.trim() ?? "",
+    allowedEmails: parseAllowedEmails(env.ALLOWED_EMAILS),
+    sessionSecret: env.SESSION_SECRET ?? "",
+  }
   const hostedProblem = !hosted
     ? null
     : !databaseUrl
       ? "Connect a Postgres database to this Vercel project so DATABASE_URL is set, then redeploy"
       : !tokenKey
         ? "Set TOKEN_KEY in Vercel to 32 random bytes in base64 (openssl rand -base64 32), then redeploy"
-        : appPassword.length < MIN_PASSWORD_LENGTH
-          ? `Set APP_PASSWORD in Vercel to a password of at least ${MIN_PASSWORD_LENGTH} characters, then redeploy`
-          : sessionSecret.length < MIN_SECRET_LENGTH
-            ? `Set SESSION_SECRET in Vercel to at least ${MIN_SECRET_LENGTH} random characters (openssl rand -base64 32), then redeploy`
-            : null
+        : google.sessionSecret.length < MIN_SECRET_LENGTH
+          ? `Set SESSION_SECRET in Vercel to at least ${MIN_SECRET_LENGTH} random characters (openssl rand -base64 32), then redeploy`
+          : !google.clientId || !google.clientSecret
+            ? "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel from your Google OAuth client, then redeploy"
+            : google.allowedEmails.size === 0 || [...google.allowedEmails].some((email) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+              ? "Set ALLOWED_EMAILS in Vercel to the Google accounts that may sign in, separated by commas, then redeploy"
+              : null
   const setupProblem = sample
     ? null
     : !clientId || !secret
@@ -238,28 +268,22 @@ export function createFinanceApi(env: Env) {
     return toState(await store.read())
   }
 
-  async function signIn(req: IncomingMessage, res: ServerResponse) {
-    if (!database) throw new HttpError(404, "Not found")
-    const ip = clientIp(req, behindVercel)
-    const block = await database.signInBlock(ip)
-    if (block) {
-      const minutes = Math.ceil(block.seconds / 60)
-      throw new HttpError(
-        429,
-        block.everyone
-          ? `Sign-in is paused for everyone after too many wrong passwords. Try again in ${minutes} minutes. Devices already signed in still work`
-          : `Too many wrong passwords. Try again in ${minutes} minutes`,
-      )
+  const googleCallback = (req: IncomingMessage) => {
+    const host = req.headers.host ?? ""
+    return `${/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ? "http" : "https"}://${host}/api/auth/google/callback`
+  }
+
+  async function finishSignIn(req: IncomingMessage, res: ServerResponse) {
+    const query = new URL(req.url ?? "/", "http://localhost").searchParams
+    let result: { email: string } | { problem: SignInProblem }
+    try {
+      result = await finishGoogleSignIn(req, google, googleCallback(req), query)
+    } catch (error) {
+      console.error(`[GoogleSignIn] Sign-in failed: ${error instanceof Error ? error.message : String(error)}`)
+      result = { problem: "failed" }
     }
-    const body = await readJson(req)
-    const password = isRecord(body) && typeof body.password === "string" ? body.password : ""
-    if (!passwordMatches(password, appPassword)) {
-      await database.recordFailure(ip)
-      throw new HttpError(401, "That password isn't right", "WRONG_PASSWORD")
-    }
-    await database.clearFailures(ip)
-    res.setHeader("Set-Cookie", sessionCookie(sessionSecret, appPassword))
-    return { signedIn: true }
+    res.setHeader("Set-Cookie", "email" in result ? [clearedOAuthCookie, sessionCookie(google, result.email)] : [clearedOAuthCookie])
+    continueTo(res, "email" in result ? "/" : `/?signin=${result.problem}`)
   }
 
   async function route(req: IncomingMessage, method: string, path: string): Promise<unknown> {
@@ -312,17 +336,22 @@ export function createFinanceApi(env: Env) {
     try {
       if (hostedProblem) throw new HttpError(503, hostedProblem, "SETUP")
       guard(req, hosted)
-      if (method === "POST" && path === "/api/sign-in") return send(req, res, 200, await signIn(req, res))
+      if (hosted && method === "GET" && path === "/api/auth/google") {
+        const start = startGoogleSignIn(google, googleCallback(req))
+        res.setHeader("Set-Cookie", start.cookie)
+        return redirect(res, start.location)
+      }
+      if (hosted && method === "GET" && path === "/api/auth/google/callback") return await finishSignIn(req, res)
       if (method === "POST" && path === "/api/sign-out") {
         res.setHeader("Set-Cookie", signedOutCookie)
         return send(req, res, 200, { signedIn: false })
       }
-      if (hosted && !hasSession(req, sessionSecret, appPassword)) throw new HttpError(401, "Sign in to see your finances", "SIGNED_OUT")
+      if (hosted && !sessionEmail(req, google)) throw new HttpError(401, "Sign in to see your finances", "SIGNED_OUT")
       send(req, res, 200, await route(req, method, path))
     } catch (error) {
       const plaidError = plaidErrorOf(error)
       const status = error instanceof HttpError ? error.status : plaidError ? 502 : 500
-      const detailed = !hosted || (!hostedProblem && hasSession(req, sessionSecret, appPassword))
+      const detailed = !hosted || (!hostedProblem && sessionEmail(req, google) !== null)
       const message =
         error instanceof HttpError
           ? error.message

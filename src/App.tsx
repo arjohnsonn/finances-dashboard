@@ -249,7 +249,7 @@ export default function App() {
       <div aria-hidden className="app-backdrop pointer-events-none fixed inset-0 -z-10" />
       <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[env(safe-area-inset-top)] bg-page/80 backdrop-blur-md" />
       {signedOut ? (
-        <SignIn onSignIn={finances.signIn} />
+        <SignIn />
       ) : loadError ? (
         <LoadProblem message={loadError} onRetry={() => void finances.load()} />
       ) : !state ? (

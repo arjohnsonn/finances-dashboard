@@ -1,10 +1,8 @@
 import { Landmark, LogIn, RotateCw } from "lucide-react"
-import { useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 import { LiquidGlass } from "@/components/ui/glasscn/liquid-glass"
-import { Input } from "@/components/ui/input"
-import { errorMessage } from "@/lib/api"
 
 const STEPS = [
   "Connect a bank and pick the checking, savings and credit card accounts you want to see",
@@ -92,57 +90,38 @@ export function ConnectPanel({ setupProblem, environment, hosted, connecting, on
   )
 }
 
-export function SignIn({ onSignIn }: { onSignIn: (password: string) => Promise<void> }) {
-  const [password, setPassword] = useState("")
-  const [error, setError] = useState<string | null>(null)
-  const [signingIn, setSigningIn] = useState(false)
+const SIGN_IN_PROBLEMS: Record<string, string> = {
+  cancelled: "Google sign-in was cancelled",
+  expired: "That sign-in expired or started in another tab. Try again",
+  "not-allowed": "That Google account isn't allowed here. Add it to ALLOWED_EMAILS in Vercel, then redeploy",
+  failed: "Google sign-in didn't work. Try again",
+}
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!password) return setError("Enter your password")
-    setSigningIn(true)
-    setError(null)
-    try {
-      await onSignIn(password)
-    } catch (signInError) {
-      setError(errorMessage(signInError))
-      setSigningIn(false)
-    }
-  }
+function signInProblem() {
+  const code = new URLSearchParams(window.location.search).get("signin")
+  return code === null ? null : (SIGN_IN_PROBLEMS[code] ?? SIGN_IN_PROBLEMS.failed)
+}
+
+export function SignIn() {
+  const [problem] = useState(signInProblem)
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("signin")) window.history.replaceState(null, "", window.location.pathname)
+  }, [])
 
   return (
     <Shell>
       <h1 className="text-[28px] leading-9 font-medium tracking-[-0.01em] text-ink">Sign in</h1>
-      <p className="mt-3 text-[15px] leading-6 text-ink-2">Enter the password you set as APP_PASSWORD in Vercel</p>
-      <form onSubmit={(event) => void submit(event)} className="mt-8 flex flex-col gap-3" noValidate>
-        <input type="text" name="username" autoComplete="username" value="Finances" readOnly hidden />
-        <label htmlFor="password" className="text-[13px] text-ink-2">
-          Password
-        </label>
-        <Input
-          id="password"
-          type="password"
-          autoComplete="current-password"
-          autoFocus
-          value={password}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? "password-error" : undefined}
-          onChange={(event) => {
-            setPassword(event.target.value)
-            setError(null)
-          }}
-          className="h-11 rounded-xl px-3.5 text-[15px] md:text-[15px]"
-        />
-        {error && (
-          <p id="password-error" role="alert" className="text-[13px] leading-5 text-loss">
-            {error}
-          </p>
-        )}
-        <Button type="submit" disabled={signingIn} className="mt-3 h-11 gap-2 self-start rounded-full px-5 text-[15px]">
-          <LogIn aria-hidden className="size-[18px]" strokeWidth={1.5} />
-          {signingIn ? "Signing in" : "Sign in"}
-        </Button>
-      </form>
+      <p className="mt-3 text-[15px] leading-6 text-ink-2">Use a Google account on this dashboard&apos;s allowed list</p>
+      {problem && (
+        <p role="alert" className="mt-6 rounded-xl border border-loss/40 bg-loss/[0.08] p-4 text-[13px] leading-5 text-ink">
+          {problem}
+        </p>
+      )}
+      <Button nativeButton={false} render={<a href="/api/auth/google" />} className="mt-8 h-11 gap-2 rounded-full px-5 text-[15px]">
+        <LogIn aria-hidden className="size-[18px]" strokeWidth={1.5} />
+        Continue with Google
+      </Button>
     </Shell>
   )
 }

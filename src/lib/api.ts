@@ -42,7 +42,6 @@ function asState(data: unknown): FinanceState {
 }
 
 export const api = {
-  signIn: async (password: string) => void (await request("POST", "/api/sign-in", { password })),
   signOut: async () => void (await request("POST", "/api/sign-out")),
   state: async () => asState(await request("GET", "/api/state")),
   sync: async () => asState(await request("POST", "/api/sync")),

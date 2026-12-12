@@ -85,15 +85,6 @@ export function useFinances() {
     }
   }, [commit, sync, expired])
 
-  const signIn = useCallback(
-    async (password: string) => {
-      await api.signIn(password)
-      setSignedOut(false)
-      await load()
-    },
-    [load],
-  )
-
   const signOut = useCallback(async () => {
     try {
       await api.signOut()
@@ -173,7 +164,7 @@ export function useFinances() {
     [commit, expired],
   )
 
-  return { state, loadError, signedOut, syncing, load, sync, signIn, signOut, endSession, addItem, removeItem, savePlan, saveCredit }
+  return { state, loadError, signedOut, syncing, load, sync, signOut, endSession, addItem, removeItem, savePlan, saveCredit }
 }
 
 export type Finances = ReturnType<typeof useFinances>

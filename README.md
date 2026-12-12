@@ -72,24 +72,28 @@ The app only works while the computer is awake and `pnpm dev` is running. To sto
 
 ### 5. Host it on Vercel
 
-Hosted, the API runs as a Vercel Function, your data lives in Postgres with the Plaid access tokens encrypted (AES-256-GCM), and every request needs a signed-in session. `vercel.json` already sets the build.
+Hosted, the API runs as a Vercel Function, your data lives in Postgres with the Plaid access tokens encrypted (AES-256-GCM), and you sign in with Google. Only the Google accounts you list can get in. `vercel.json` already sets the build.
 
 1. Import the GitHub repo in Vercel, or use the project that's already connected to it
 2. Under **Storage**, create a Neon Postgres database and connect it to the project, which sets `DATABASE_URL`
-3. Under **Settings → Environment Variables**, add these for Production and mark the secrets as Sensitive:
+3. In the [Google Cloud Console](https://console.cloud.google.com), create a project, then open **Google Auth Platform**:
+   - Under **Branding**, fill in the app name and your email. Under **Audience**, choose **External**, then publish the app. Sign-in only asks for your email address, so Google doesn't need to review it
+   - Under **Clients**, create a **Web application** client. Add `https://your-app.vercel.app/api/auth/google/callback` under **Authorized redirect URIs**, using your site's address, and copy the client ID and secret
+4. Under **Settings → Environment Variables** in Vercel, add these for Production and mark the secrets as Sensitive:
 
 | Variable | Value |
 | --- | --- |
 | `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV` | Same as `.env.local` |
-| `APP_PASSWORD` | The password you sign in with, at least 12 characters. Use a password manager |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From the Google client you created |
+| `ALLOWED_EMAILS` | The Google accounts that may sign in, separated by commas |
 | `SESSION_SECRET` | Output of `openssl rand -base64 32` |
 | `TOKEN_KEY` | Output of `openssl rand -base64 32`. Keep a copy: changing it makes the stored bank tokens unreadable |
 | `PLAID_REDIRECT_URI` | Optional, for bank logins on phones: your site's address, such as `https://your-app.vercel.app/`, also added under **Allowed redirect URIs** in the Plaid Dashboard |
 
-4. Copy your existing data up. Put `DATABASE_URL` (from the database's page in Vercel) and the same `TOKEN_KEY` in `.env.production.local`, run `pnpm db:import`, then delete that file. Add `--replace` to overwrite data that's already there
-5. Redeploy, open the site and sign in
+5. Copy your existing data up. Put `DATABASE_URL` (from the database's page in Vercel) and the same `TOKEN_KEY` in `.env.production.local`, run `pnpm db:import`, then delete that file. Add `--replace` to overwrite data that's already there
+6. Redeploy, open the site and select **Continue with Google**
 
-If any required variable is missing, the site shows which one and serves no data. Ten wrong passwords from one address lock sign-in there for 15 minutes. Your local copy and the hosted one use the same Plaid connections, so removing a bank in either revokes it for both.
+If any required variable is missing, the site shows which one and serves no data. Removing an address from `ALLOWED_EMAILS` and redeploying signs that account out everywhere, and changing `SESSION_SECRET` signs everyone out. Your local copy and the hosted one use the same Plaid connections, so removing a bank in either revokes it for both.
 
 ## Syncing
 
@@ -103,7 +107,7 @@ If a bank needs you to log in again, a banner shows which one with a **Reconnect
 - Plaid access tokens and your synced accounts, transactions and plan are stored in `data/finances.json`, readable only by your user (`0600`). The access tokens are not encrypted, so keep the folder private. `data/` is git-ignored
 - Access tokens never reach the browser
 - Change where the data file lives with `FINANCES_DATA_FILE=/path/to/finances.json` in `.env.local`
-- Hosted on Vercel, the API accepts requests from anywhere but answers only with a session cookie (HttpOnly, Secure, SameSite=Strict, 30 days) from signing in with `APP_PASSWORD`, and still blocks requests from other sites. Access tokens are encrypted in the database with `TOKEN_KEY`
+- Hosted on Vercel, the API accepts requests from anywhere but answers only with a session cookie (HttpOnly, Secure, SameSite=Strict, 30 days) from signing in with a Google account on `ALLOWED_EMAILS`, and still blocks requests from other sites. Sign-in uses Google's authorization code flow with PKCE and a one-time state, and the site sends a Content Security Policy that only allows its own code and Plaid Link. Access tokens are encrypted in the database with `TOKEN_KEY`
 
 ## How it works
 

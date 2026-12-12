@@ -8,10 +8,6 @@ const KEY_BYTES = 32
 const IV_BYTES = 12
 const TAG_BYTES = 16
 const SETUP_LOCK = 72_431
-const MAX_FAILURES = 10
-const FAILURE_WINDOW = "15 minutes"
-const MAX_FAILURES_EVERYWHERE = 50
-const EVERYWHERE_WINDOW = "1 hour"
 
 export function parseTokenKey(text: string | undefined) {
   const key = text ? Buffer.from(text.trim(), "base64") : null
@@ -46,7 +42,6 @@ export function createDatabaseStore(url: string, key: Buffer) {
       .begin(async (tx) => {
         await tx`select pg_advisory_xact_lock(${SETUP_LOCK})`
         await tx`create table if not exists finances (id integer primary key, data text not null, updated_at timestamptz not null default now())`
-        await tx`create table if not exists login_failures (ip text primary key, failures integer not null, first_at timestamptz not null)`
       })
       .catch((error: unknown) => {
         ready = null
@@ -79,34 +74,7 @@ export function createDatabaseStore(url: string, key: Buffer) {
     })
   }
 
-  const signInBlock = async (ip: string) => {
-    await setup()
-    const [everywhere] = await sql<Array<{ failures: number; seconds: number | null }>>`
-      select coalesce(sum(failures), 0)::int as failures,
-        extract(epoch from min(first_at) + ${EVERYWHERE_WINDOW}::interval - now())::float8 as seconds
-      from login_failures where first_at > now() - ${EVERYWHERE_WINDOW}::interval`
-    if (everywhere && everywhere.failures >= MAX_FAILURES_EVERYWHERE) return { everyone: true, seconds: Math.max(everywhere.seconds ?? 0, 60) }
-    const [row] = await sql<Array<{ failures: number; seconds: number }>>`
-      select failures, extract(epoch from first_at + ${FAILURE_WINDOW}::interval - now())::float8 as seconds
-      from login_failures where ip = ${ip}`
-    return row && row.failures >= MAX_FAILURES && row.seconds > 0 ? { everyone: false, seconds: row.seconds } : null
-  }
-
-  const recordFailure = async (ip: string) => {
-    await setup()
-    await sql`delete from login_failures where first_at < now() - interval '1 day'`
-    await sql`insert into login_failures (ip, failures, first_at) values (${ip}, 1, now())
-      on conflict (ip) do update set
-        failures = case when login_failures.first_at < now() - ${FAILURE_WINDOW}::interval then 1 else login_failures.failures + 1 end,
-        first_at = case when login_failures.first_at < now() - ${FAILURE_WINDOW}::interval then now() else login_failures.first_at end`
-  }
-
-  const clearFailures = async (ip: string) => {
-    await setup()
-    await sql`delete from login_failures where ip = ${ip}`
-  }
-
-  return { read, update, signInBlock, recordFailure, clearFailures, close: () => sql.end({ timeout: 5 }) }
+  return { read, update, close: () => sql.end({ timeout: 5 }) }
 }
 
 export type DatabaseStore = ReturnType<typeof createDatabaseStore>
