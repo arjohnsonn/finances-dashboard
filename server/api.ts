@@ -43,9 +43,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 function guard(req: IncomingMessage, hosted: boolean) {
   if (!hosted && !LOOPBACK.has(req.socket.remoteAddress ?? "")) throw new HttpError(403, "The finance API only answers requests from this computer")
   if (req.method === "GET") return
-  if (!req.headers["content-type"]?.includes("application/json")) throw new HttpError(415, "Requests must send JSON")
+  if (req.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json") throw new HttpError(415, "Requests must send JSON")
   const origin = req.headers.origin
-  if (origin && origin !== "null" && new URL(origin).host !== req.headers.host) throw new HttpError(403, "Requests from other sites are blocked")
+  const originHost = origin && URL.canParse(origin) ? new URL(origin).host : null
+  if (!originHost || originHost !== req.headers.host) throw new HttpError(403, "Requests from other sites are blocked")
 }
 
 async function readJson(req: IncomingMessage): Promise<unknown> {
