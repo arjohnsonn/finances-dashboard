@@ -1,55 +1,88 @@
-import { categorize } from "@/lib/categories"
-import { matchBrand, stripLocalities, titleCase } from "@/lib/merchants"
-import type { Account, Ledger, StoredFile, StoredRow, Transaction } from "@/lib/types"
+import { categorize, isPairable } from "@/lib/categories"
+import { daysBetween, todayISO } from "@/lib/dates"
+import type { LinkedAccount, SyncedTransaction } from "@/lib/finance-data"
+import { matchBrand, titleCase } from "@/lib/merchants"
+import type { Ledger, Transaction } from "@/lib/types"
 
-type MergedRow = StoredRow & { id: string; account: Account }
+const EARLIEST_ARRIVAL = -2
+const LATEST_ARRIVAL = 5
 
-const KEEP_RAW_NAME = /^(Zelle|Transfer|Chase card|ATM|Deposit|Mobile check|Card reversal|Bank fee|Foreign exchange)/
+const cents = (amount: number) => Math.round(Math.abs(amount) * 100)
 
-function mergeFiles(files: StoredFile[]) {
-  const ordered = [...files].sort((a, b) => b.lastDate.localeCompare(a.lastDate) || b.importedAt - a.importedAt)
-  const newestCheckingId = ordered.find((file) => file.account === "checking")?.id
-  const mergedCounts = new Map<string, number>()
-  const merged: MergedRow[] = []
+export const accountLabel = (account: LinkedAccount) => `${account.name}${account.mask ? ` ••${account.mask}` : ""}`
 
-  for (const file of ordered) {
-    const fileCounts = new Map<string, number>()
-    file.rows.forEach((row, index) => {
-      if (row.pending && file.id !== newestCheckingId) return
-      const key = [file.account, row.date, row.amount.toFixed(2), row.balance ?? "", row.description].join("|")
-      const occurrence = (fileCounts.get(key) ?? 0) + 1
-      fileCounts.set(key, occurrence)
-      if (occurrence <= (mergedCounts.get(key) ?? 0)) return
-      mergedCounts.set(key, occurrence)
-      merged.push({ ...row, id: `${file.id}:${index}`, account: file.account })
-    })
+export const KIND_LABEL = { checking: "Checking", savings: "Savings", credit: "Credit card", other: "Other" } as const
+
+function pairTransfers(rows: SyncedTransaction[]) {
+  const incoming = new Map<number, SyncedTransaction[]>()
+  for (const row of rows) {
+    if (row.amount <= 0 || !isPairable(row)) continue
+    const key = cents(row.amount)
+    incoming.set(key, [...(incoming.get(key) ?? []), row])
   }
 
-  return merged.sort((a, b) => b.date.localeCompare(a.date))
+  const pairs = new Map<string, SyncedTransaction>()
+  const outgoing = rows.filter((row) => row.amount < 0 && isPairable(row)).sort((a, b) => a.date.localeCompare(b.date))
+  for (const out of outgoing) {
+    let best: SyncedTransaction | undefined
+    for (const candidate of incoming.get(cents(out.amount)) ?? []) {
+      if (candidate.accountId === out.accountId || pairs.has(candidate.id)) continue
+      const gap = daysBetween(out.date, candidate.date)
+      if (gap < EARLIEST_ARRIVAL || gap > LATEST_ARRIVAL) continue
+      if (!best || Math.abs(gap) < Math.abs(daysBetween(out.date, best.date))) best = candidate
+    }
+    if (!best) continue
+    pairs.set(out.id, best)
+    pairs.set(best.id, out)
+  }
+  return pairs
 }
 
-export function buildLedger(files: StoredFile[]): Ledger | null {
-  const merged = mergeFiles(files)
-  if (!merged.length) return null
+function merchantName(row: SyncedTransaction, brandName: string | undefined) {
+  if (brandName) return brandName
+  if (row.merchantName) return row.merchantName
+  const name = row.name.replace(/\s+/g, " ").trim()
+  return name === name.toUpperCase() ? titleCase(name) : name
+}
 
-  const cardNames = [...new Set(merged.filter((row) => row.isCard).map((row) => row.rawMerchant))]
-  const shortNames = stripLocalities(cardNames)
+export function buildLedger(linkedAccounts: LinkedAccount[], synced: SyncedTransaction[]): Ledger | null {
+  const accounts = new Map(linkedAccounts.map((account) => [account.id, account]))
+  const rows = synced.filter((row) => accounts.has(row.accountId))
+  if (!rows.length) return null
 
-  const transactions: Transaction[] = merged.map((row) => {
-    const category = categorize(row, row.account)
-    const brand = KEEP_RAW_NAME.test(row.rawMerchant) ? undefined : matchBrand(`${row.rawMerchant} ${row.description}`)
-    const merchant = brand?.name ?? titleCase(shortNames.get(row.rawMerchant) ?? row.rawMerchant)
-    return { ...row, merchant, category }
-  })
+  const pairs = pairTransfers(rows)
+  const transactions: Transaction[] = rows
+    .map((row) => {
+      const account = accounts.get(row.accountId)!
+      const counterpart = pairs.get(row.id)
+      const otherAccount = counterpart ? accounts.get(counterpart.accountId) : undefined
+      const text = `${row.merchantName ?? ""} ${row.name} ${row.description}`
+      const merchant = otherAccount
+        ? `${row.amount < 0 ? "To" : "From"} ${accountLabel(otherAccount)}`
+        : merchantName(row, matchBrand(text)?.name)
+      return {
+        id: row.id,
+        accountId: row.accountId,
+        account: account.kind,
+        date: row.date,
+        purchaseDate: row.authorizedDate ?? row.date,
+        description: row.description,
+        merchant,
+        amount: row.amount,
+        pending: row.pending,
+        isCard: !otherAccount && row.channel !== "other",
+        category: categorize(row, account, Boolean(otherAccount)),
+        plaidCategory: row.category,
+        transferAccountId: counterpart?.accountId ?? null,
+      }
+    })
+    .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
 
+  const today = todayISO()
   return {
     transactions,
-    hasChecking: transactions.some((transaction) => transaction.account === "checking"),
-    hasCredit: transactions.some((transaction) => transaction.account === "credit"),
+    accounts: linkedAccounts,
     firstDate: transactions[transactions.length - 1].date,
-    lastDate: transactions[0].date,
+    lastDate: transactions[0].date > today ? transactions[0].date : today,
   }
 }
-
-export const countNewTransactions = (before: StoredFile[], after: StoredFile[]) =>
-  (buildLedger(after)?.transactions.length ?? 0) - (buildLedger(before)?.transactions.length ?? 0)

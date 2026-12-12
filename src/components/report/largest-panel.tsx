@@ -4,7 +4,7 @@ import type { Transaction } from "@/lib/types"
 
 export function LargestPanel({ transactions, className }: { transactions: Transaction[]; className?: string }) {
   return (
-    <Panel title="Largest purchases" description="Single payments, transfers between your own accounts left out" className={className}>
+    <Panel title="Largest purchases" className={className}>
       {transactions.length === 0 ? (
         <EmptyNote>No money out in this period</EmptyNote>
       ) : (

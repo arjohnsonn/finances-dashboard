@@ -1,28 +1,4 @@
-export type Account = "checking" | "credit"
-
-export type StoredRow = {
-  date: string
-  purchaseDate?: string
-  description: string
-  rawMerchant: string
-  isCard: boolean
-  amount: number
-  type: string
-  balance: number | null
-  pending: boolean
-  chaseCategory?: string
-}
-
-export type StoredFile = {
-  id: string
-  name: string
-  importedAt: number
-  account: Account
-  fingerprint: string
-  firstDate: string
-  lastDate: string
-  rows: StoredRow[]
-}
+import type { AccountKind, LinkedAccount } from "@/lib/finance-data"
 
 export const CATEGORIES = [
   "Income",
@@ -41,6 +17,7 @@ export const CATEGORIES = [
   "Entertainment",
   "Education",
   "Health",
+  "Personal care",
   "Bills & dues",
   "Cash",
   "Card payments",
@@ -53,17 +30,25 @@ export const CATEGORIES = [
 
 export type Category = (typeof CATEGORIES)[number]
 
-export type Transaction = StoredRow & {
+export type Transaction = {
   id: string
-  account: Account
+  accountId: string
+  account: AccountKind
+  date: string
+  purchaseDate: string
+  description: string
   merchant: string
+  amount: number
+  pending: boolean
+  isCard: boolean
   category: Category
+  plaidCategory: string | null
+  transferAccountId: string | null
 }
 
 export type Ledger = {
   transactions: Transaction[]
-  hasChecking: boolean
-  hasCredit: boolean
+  accounts: LinkedAccount[]
   firstDate: string
   lastDate: string
 }

@@ -6,7 +6,9 @@ import { GlassToggleGroup, GlassToggleGroupItem } from "@/components/ui/glasscn/
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { formatCount, formatShortDay, plural } from "@/lib/format"
+import type { LinkedAccount } from "@/lib/finance-data"
+import { formatCount, formatShortDay } from "@/lib/format"
+import { accountLabel } from "@/lib/ledger"
 import type { Category, Transaction } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -24,7 +26,7 @@ const DIRECTIONS: Array<{ value: Direction; label: string }> = [
 
 type LedgerPanelProps = {
   transactions: Transaction[]
-  showBalance: boolean
+  accounts: LinkedAccount[]
   category: Category | null
   onCategoryChange: (category: Category | null) => void
 }
@@ -43,7 +45,8 @@ function SortButton({ label, active, descending, onClick, align }: { label: stri
   )
 }
 
-export function LedgerPanel({ transactions, showBalance, category, onCategoryChange }: LedgerPanelProps) {
+export function LedgerPanel({ transactions, accounts, category, onCategoryChange }: LedgerPanelProps) {
+  const accountNames = useMemo(() => new Map(accounts.map((account) => [account.id, accountLabel(account)])), [accounts])
   const [query, setQuery] = useState("")
   const [direction, setDirection] = useState<Direction>("all")
   const [sort, setSort] = useState<Sort>("newest")
@@ -93,7 +96,6 @@ export function LedgerPanel({ transactions, showBalance, category, onCategoryCha
     <Panel
       id="transactions"
       title="Transactions"
-      description={`${plural(transactions.length, "transaction")} in this period`}
       className="scroll-mt-28"
     >
       <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -164,7 +166,7 @@ export function LedgerPanel({ transactions, showBalance, category, onCategoryCha
                 <TableHead className="w-24 text-right text-[13px] font-normal sm:w-32">
                   <SortButton label="Amount" align="right" active={sort === "largest" || sort === "smallest"} descending={sort !== "smallest"} onClick={() => changeFilter(() => setSort(sort === "largest" ? "smallest" : "largest"))} />
                 </TableHead>
-                {showBalance && <TableHead className="hidden w-32 text-right text-[13px] font-normal text-ink-3 lg:table-cell">Balance</TableHead>}
+                <TableHead className="hidden w-48 text-[13px] font-normal text-ink-3 lg:table-cell">Account</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -182,11 +184,7 @@ export function LedgerPanel({ transactions, showBalance, category, onCategoryCha
                   </TableCell>
                   <TableCell className="hidden py-3 align-top text-[13px] text-ink-2 md:table-cell">{transaction.category}</TableCell>
                   <TableCell className="py-3 text-right align-top"><Amount value={transaction.amount} signed className="text-[14px]" /></TableCell>
-                  {showBalance && (
-                    <TableCell className="hidden py-3 text-right align-top lg:table-cell">
-                      {transaction.balance === null ? <span className="text-[13px] text-ink-3">Pending</span> : <Amount value={transaction.balance} className="text-[13px] text-ink-3" />}
-                    </TableCell>
-                  )}
+                  <TableCell className="hidden truncate py-3 align-top text-[13px] text-ink-3 lg:table-cell">{accountNames.get(transaction.accountId)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

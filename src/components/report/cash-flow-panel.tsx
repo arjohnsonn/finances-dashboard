@@ -30,7 +30,6 @@ export function CashFlowPanel({ report, className }: { report: Report; className
   return (
     <Panel
       title="Cash flow by month"
-      description="Money in above the line, money out below it"
       action={<ViewToggle showTable={showTable} onChange={setShowTable} />}
       className={className}
     >

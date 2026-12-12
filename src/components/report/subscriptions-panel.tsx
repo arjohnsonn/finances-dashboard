@@ -54,11 +54,11 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
   )
 }
 
-function SideList({ title, description, items, detail }: { title: string; description: string; items: Subscription[]; detail: (item: Subscription) => string }) {
+function SideList({ title, description, items, detail }: { title: string; description?: string; items: Subscription[]; detail: (item: Subscription) => string }) {
   return (
     <div className="glass-control rounded-xl p-4">
       <h3 className="text-[14px] font-medium text-ink">{title}</h3>
-      <p className="mt-0.5 text-[12px] leading-5 text-ink-3">{description}</p>
+      {description && <p className="mt-0.5 text-[12px] leading-5 text-ink-3">{description}</p>}
       <ul className="mt-3 flex flex-col divide-y divide-hairline">
         {items.map((item) => (
           <li key={item.key} className="flex items-baseline justify-between gap-4 py-2.5 last:pb-0">
@@ -84,7 +84,6 @@ export function SubscriptionsPanel({ subscriptions, asOf, className }: { subscri
   return (
     <Panel
       title="Subscriptions"
-      description={`Charges that repeat at a steady interval, found across all imported activity up to ${formatDay(asOf)}`}
       className={className}
     >
       {subscriptions.length === 0 ? (
@@ -145,7 +144,6 @@ export function SubscriptionsPanel({ subscriptions, asOf, className }: { subscri
               {possible.length > 0 && (
                 <SideList
                   title="Possible subscriptions"
-                  description="Seen twice at a steady interval, often yearly plans. A third charge confirms them"
                   items={possible}
                   detail={(item) => `${item.cadence}, last ${formatDay(item.lastDate)}, next around ${formatDay(item.nextDate)}`}
                 />
@@ -153,7 +151,7 @@ export function SubscriptionsPanel({ subscriptions, asOf, className }: { subscri
               {ended.length > 0 && (
                 <SideList
                   title="Ended"
-                  description={`Stopped charging. Together they cost about ${formatMoney(sum(ended, (item) => item.monthlyCost))} a month`}
+                  description={`About ${formatMoney(sum(ended, (item) => item.monthlyCost))} a month`}
                   items={ended}
                   detail={(item) => `${item.cadence}, last charged ${formatDay(item.lastDate)}`}
                 />

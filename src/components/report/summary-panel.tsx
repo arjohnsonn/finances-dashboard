@@ -2,7 +2,7 @@ import { EmptyNote, Panel } from "@/components/panel"
 
 export function SummaryPanel({ lines, className }: { lines: string[]; className?: string }) {
   return (
-    <Panel title="Highlights" description="Worked out from the transactions in this period" className={className}>
+    <Panel title="Highlights" className={className}>
       {lines.length === 0 ? (
         <EmptyNote>Nothing to summarize in this period</EmptyNote>
       ) : (

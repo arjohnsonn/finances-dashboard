@@ -6,73 +6,11 @@ export type PersonalRules = { brands?: Brand[]; keywords?: Array<[RegExp, Catego
 const personalRules: PersonalRules =
   Object.values(import.meta.glob<PersonalRules>("./personal-rules.ts", { eager: true, import: "default" }))[0] ?? {}
 
-const ACH_MARKER = /\b(PPD|CCD|WEB|TEL|CTX|ARC) ID:/
-const PROCESSOR_PREFIX = /^(SQ|TST|PY|DD|PP|IC|SPO|BT|PAYPAL|GOOGLE)\s?\*\s?/i
-const SHOPIFY_PREFIX = /^SP\s+(?=\S)/
 const KEEP_UPPER = new Set([
   ...["LLC", "USA", "IRS", "AMC", "ATM", "BBQ", "CVS", "HEB", "UPS", "USPS", "AI", "II", "III", "IV", "XII", "TX", "SF", "LA", "NY", "QT", "WM"],
   ...(personalRules.keepUpper ?? []),
 ])
 const TITLE_SMALL = new Set(["THE", "OF", "AND", "INC", "INC.", "CO", "CO."])
-
-export const collapse = (text: string) => text.replace(/\s+/g, " ").trim()
-
-const isCodeToken = (token: string) =>
-  token.startsWith("#") || /^\d+$/.test(token) || /^[A-Z]{0,2}-?\d{3,}[\w-]*$/i.test(token) || /\d{3}-\d{3,}/.test(token)
-
-const isAddressToken = (token: string) => /(https?:|www\.|\.(com|net|org|io|co|me|info|ai|online)\b|\/)/i.test(token)
-
-const isBoundaryToken = (token: string) => /^[-–]$/.test(token) || /^(inc\.?|llc|corp\.?|co\.)$/i.test(token)
-
-function cardMerchant(raw: string) {
-  const fields = raw.trim().split(/\s{2,}/)
-  const isPending = /^POS DEBIT$/i.test(fields[0]) && fields.length > 1
-  let text = isPending ? fields[1] : collapse(raw).replace(/\s\d{2}\/\d{2}$/, "").replace(/\s[A-Z]{2}$/, "")
-  text = text.replace(PROCESSOR_PREFIX, "").replace(SHOPIFY_PREFIX, "")
-  const beforeStar = text.split("*")[0].trim()
-  if (beforeStar.length >= 2) text = beforeStar
-
-  const kept: string[] = []
-  for (const token of text.split(" ")) {
-    if (!kept.length) {
-      if (!isCodeToken(token)) kept.push(token)
-      continue
-    }
-    if (isCodeToken(token) || isAddressToken(token) || isBoundaryToken(token)) break
-    kept.push(token)
-  }
-  return (kept.join(" ") || text).replace(/[\s\-–,:&]+$/, "")
-}
-
-function zelleMerchant(direction: string, who: string) {
-  const words = who.split(" ")
-  if (words.length > 1 && /\d/.test(words[words.length - 1])) words.pop()
-  const name = words.join(" ")
-  const proper = name === name.toLowerCase() ? name.replace(/\b[a-z]/g, (letter) => letter.toUpperCase()) : titleCase(name)
-  return /[a-z]/i.test(name) ? `Zelle ${direction} ${proper}` : `Zelle ${direction}`
-}
-
-export function extractMerchant(raw: string, type: string): { rawMerchant: string; isCard: boolean } {
-  const text = collapse(raw)
-  const named = (rawMerchant: string) => ({ rawMerchant, isCard: false })
-  let match: RegExpExecArray | null
-
-  if ((match = /^Zelle payment (to|from) (.+)$/i.exec(text))) return named(zelleMerchant(match[1].toLowerCase(), match[2]))
-  if (/^VENMO\b/i.test(text)) return named("Venmo")
-  if ((match = /^Online Transfer (to|from) \S+ \.\.\.(\d{4})/i.exec(text)))
-    return named(`Transfer ${match[1].toLowerCase()} account ending ${match[2]}`)
-  if ((match = /^Payment to Chase card ending in (\d{4})/i.exec(text))) return named(`Chase card ending ${match[1]}`)
-  if ((match = /^Online (?:RealTime )?payment to (.+?) transaction#/i.exec(text))) return named(match[1])
-  if (/^ATM CASH DEPOSIT/i.test(text)) return named("ATM deposit")
-  if (/^ATM WITHDRAWAL/i.test(text)) return named("ATM withdrawal")
-  if (/^Reversal:/i.test(text)) return named("Card reversal")
-  if (/^REMOTE ONLINE DEPOSIT/i.test(text)) return named("Mobile check deposit")
-  if (/^DEPOSIT\b/i.test(text)) return named("Deposit")
-  if (/FOREIGN EXCHANGE RATE ADJUSTMENT FEE/i.test(text)) return named("Foreign exchange fee")
-  if (ACH_MARKER.test(text)) return named(raw.trimStart().slice(0, 16).trim() || text)
-  if (type === "FEE_TRANSACTION") return named("Bank fee")
-  return { rawMerchant: cardMerchant(raw), isCard: true }
-}
 
 function titleWord(word: string) {
   if (/[a-z]/.test(word) || /&/.test(word) || /^[A-Z](-[A-Z])+$/.test(word)) return word
@@ -96,43 +34,6 @@ export function titleCase(text: string) {
     .split(" ")
     .map((word, index) => (index > 0 && TITLE_SMALL.has(word) ? word.toLowerCase() : titleWord(word)))
     .join(" ")
-}
-
-export function stripLocalities(names: string[]) {
-  const tokenLists = new Map(names.map((name) => [name, name.split(" ")]))
-  const prefixesBySuffix = new Map<string, Set<string>>()
-
-  for (const tokens of tokenLists.values()) {
-    if (tokens.length < 2) continue
-    const last = tokens[tokens.length - 1].toLowerCase()
-    const prefix = tokens.slice(0, -1).join(" ").toLowerCase()
-    if (!prefixesBySuffix.has(last)) prefixesBySuffix.set(last, new Set())
-    prefixesBySuffix.get(last)!.add(prefix)
-  }
-
-  const localities = new Set<string>()
-  for (const [suffix, prefixes] of prefixesBySuffix) {
-    if (prefixes.size >= 2 && /^[a-z.]+$/.test(suffix)) localities.add(suffix)
-  }
-
-  const exposedBefore = new Map<string, Set<string>>()
-  for (const tokens of tokenLists.values()) {
-    if (tokens.length < 3 || !localities.has(tokens[tokens.length - 1].toLowerCase())) continue
-    const word = tokens[tokens.length - 2].toLowerCase()
-    if (!exposedBefore.has(word)) exposedBefore.set(word, new Set())
-    exposedBefore.get(word)!.add(tokens.slice(0, -2).join(" ").toLowerCase())
-  }
-  for (const [word, prefixes] of exposedBefore) {
-    if (prefixes.size >= 3 && /^[a-z]+$/.test(word)) localities.add(word)
-  }
-
-  const result = new Map<string, string>()
-  for (const [name, tokens] of tokenLists) {
-    const trimmed = [...tokens]
-    while (trimmed.length > 1 && localities.has(trimmed[trimmed.length - 1].toLowerCase())) trimmed.pop()
-    result.set(name, trimmed.join(" ").replace(/[\s\-–,:&]+$/, ""))
-  }
-  return result
 }
 
 const brand = (pattern: RegExp, name: string, category: Category): Brand => ({ pattern, name, category })
@@ -241,7 +142,12 @@ const COMMON_KEYWORDS: Array<[RegExp, Category]> = [
 ]
 
 const BRANDS = [...(personalRules.brands ?? []), ...COMMON_BRANDS]
+const PERSONAL_KEYWORDS = personalRules.keywords ?? []
 
-export const KEYWORDS = [...(personalRules.keywords ?? []), ...COMMON_KEYWORDS]
+const findKeyword = (rules: Array<[RegExp, Category]>, text: string) => rules.find(([pattern]) => pattern.test(text))?.[1]
 
 export const matchBrand = (text: string) => BRANDS.find((entry) => entry.pattern.test(text))
+
+export const matchPersonalKeyword = (text: string) => findKeyword(PERSONAL_KEYWORDS, text)
+
+export const matchCommonKeyword = (text: string) => findKeyword(COMMON_KEYWORDS, text)

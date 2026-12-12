@@ -43,4 +43,17 @@ export const formatShortMonth = (month: string) => shortMonthFormat.format(toTim
 export const formatRange = (start: string, end: string) =>
   start === end ? formatDay(start) : dayFormat.formatRange(toTime(start), toTime(end))
 
+export const listNames = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : (names[0] ?? ""))
+
 export const plural = (count: number, one: string, many = `${one}s`) => `${formatCount(count)} ${count === 1 ? one : many}`
+
+export function formatAgo(timestamp: string | null) {
+  if (!timestamp) return "not synced yet"
+  const minutes = Math.round((Date.now() - Date.parse(timestamp)) / 60_000)
+  if (minutes < 1) return "just now"
+  if (minutes < 60) return `${plural(minutes, "minute")} ago`
+  const hours = Math.round(minutes / 60)
+  return hours < 24 ? `${plural(hours, "hour")} ago` : `on ${formatShortDay(timestamp.slice(0, 10))}`
+}
+
+export const formatIn = (days: number) => (days <= 0 ? "today" : days === 1 ? "tomorrow" : `in ${plural(days, "day")}`)

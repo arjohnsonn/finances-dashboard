@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from "react"
 
+import { Input } from "@/components/ui/input"
 import { formatMoney, formatSignedMoney } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -15,8 +16,8 @@ type PanelProps = {
 export function Panel({ title, description, action, className, children, id }: PanelProps) {
   return (
     <section id={id} aria-label={title} className={cn("glass-panel flex flex-col rounded-2xl p-6", className)}>
-      <header className="mb-5 flex items-start justify-between gap-4">
-        <div className="min-w-0">
+      <header className="mb-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0 flex-1 basis-56">
           <h2 className="text-[15px] leading-5 font-medium text-ink">{title}</h2>
           {description && <p className="mt-1 text-[13px] leading-5 text-ink-3">{description}</p>}
         </div>
@@ -84,4 +85,39 @@ export function ChipButton({ className, ...props }: ComponentProps<"button">) {
 
 export function ViewToggle({ showTable, onChange }: { showTable: boolean; onChange: (showTable: boolean) => void }) {
   return <ChipButton onClick={() => onChange(!showTable)}>{showTable ? "Show chart" : "Show table"}</ChipButton>
+}
+
+type NumberInputProps = { value: string; onChange: (value: string) => void; prefix?: string; suffix?: string; className?: string } & Pick<
+  ComponentProps<"input">,
+  "aria-label" | "placeholder"
+>
+
+export function NumberInput({ value, onChange, prefix, suffix, className, ...props }: NumberInputProps) {
+  const affix = "pointer-events-none absolute top-1/2 -translate-y-1/2 text-[13px] text-ink-3"
+  return (
+    <span className="relative shrink-0">
+      {prefix && (
+        <span aria-hidden className={cn(affix, "left-2.5")}>
+          {prefix}
+        </span>
+      )}
+      <Input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        inputMode="decimal"
+        className={cn(
+          "glass-control h-9 rounded-lg border-white/[0.09] text-right font-mono text-[14px] tabular-nums dark:bg-white/[0.05]",
+          prefix && "pl-6",
+          suffix && "pr-6",
+          className,
+        )}
+        {...props}
+      />
+      {suffix && (
+        <span aria-hidden className={cn(affix, "right-2.5")}>
+          {suffix}
+        </span>
+      )}
+    </span>
+  )
 }

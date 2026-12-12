@@ -25,5 +25,12 @@ dist-ssr
 
 # Personal data
 *.csv
-!sample/*.csv
+
 src/lib/personal-rules.ts
+
+# Plaid tokens and synced bank data
+data/
+sample/finances.json
+
+# Vercel build output
+.vercel

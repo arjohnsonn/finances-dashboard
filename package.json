@@ -1,11 +1,14 @@
 {
-  "name": "chase-csv-dashboard",
+  "name": "finances-dashboard",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:sample": "node scripts/generate-sample.mjs && FINANCES_SAMPLE=1 FINANCES_DATA_FILE=sample/finances.json vite",
     "build": "tsc -b && vite build",
+    "build:vercel": "pnpm build && node scripts/build-vercel.mjs",
+    "db:import": "node --env-file-if-exists=.env.production.local server/import.ts",
     "lint": "oxlint",
     "preview": "vite preview",
     "sample": "node scripts/generate-sample.mjs"
@@ -19,9 +22,11 @@
     "clsx": "^2.1.1",
     "lucide-react": "^1.85.0",
     "motion": "^14.14.0",
-    "papaparse": "^5.7.1",
+    "plaid": "^52.2.0",
+    "postgres": "^4.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-plaid-link": "^5.0.0",
     "recharts": "3.8.0",
     "shadcn": "^4.23.1",
     "sonner": "^2.0.8",
@@ -31,7 +36,6 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
-    "@types/papaparse": "^5.5.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",

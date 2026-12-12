@@ -1,5 +1,6 @@
 import { isCounted } from "@/lib/categories"
 import { addDays, daysBetween, monthEnd, monthKey, nextMonth, weekdayOf } from "@/lib/dates"
+import type { LinkedAccount } from "@/lib/finance-data"
 import { formatMonth, formatMoney, formatPercent, plural } from "@/lib/format"
 import type { Subscription } from "@/lib/subscriptions"
 import type { Ledger, Transaction } from "@/lib/types"
@@ -9,7 +10,7 @@ export type RangeSelection = { kind: "preset"; preset: Preset } | { kind: "month
 export type DateRange = { start: string; end: string }
 
 export type Totals = { moneyIn: number; moneyOut: number; net: number; avgDailyOut: number; days: number }
-export type SeriesPoint = { date: string; value: number }
+export type BalancePoint = { date: string; cash: number; card: number }
 export type MonthFlow = { month: string; moneyIn: number; moneyOut: number; net: number; partial: boolean }
 export type Share = { key: string; label: string; total: number; count: number; share: number }
 export type WeekdayAverage = { label: string; average: number; total: number }
@@ -19,8 +20,6 @@ export type Report = {
   transactions: Transaction[]
   totals: Totals
   previous: { totals: Totals; label: string; phrase: string } | null
-  series: { kind: "balance" | "spending"; points: SeriesPoint[]; opening: number; closing: number; low: SeriesPoint; high: SeriesPoint }
-  pending: { count: number; total: number }
   months: MonthFlow[]
   categories: Share[]
   merchants: Share[]
@@ -78,11 +77,11 @@ function previousRange(selection: RangeSelection, range: DateRange): Comparison 
 const within = (transactions: Transaction[], range: DateRange) =>
   transactions.filter((transaction) => transaction.date >= range.start && transaction.date <= range.end)
 
-function computeTotals(transactions: Transaction[], range: DateRange, hasCredit: boolean): Totals {
+function computeTotals(transactions: Transaction[], range: DateRange): Totals {
   let moneyIn = 0
   let moneyOut = 0
   for (const transaction of transactions) {
-    if (!isCounted(transaction, hasCredit)) continue
+    if (!isCounted(transaction)) continue
     if (transaction.amount > 0) moneyIn += transaction.amount
     else moneyOut -= transaction.amount
   }
@@ -94,42 +93,69 @@ function eachDay(range: DateRange, visit: (date: string) => void) {
   for (let date = range.start; date <= range.end; date = addDays(date, 1)) visit(date)
 }
 
-function extremes(points: SeriesPoint[]) {
+export type BalanceSeries = {
+  points: BalancePoint[]
+  opening: BalancePoint
+  closing: BalancePoint
+  low: BalancePoint
+  high: BalancePoint
+  metric: "cash" | "card"
+  hasCash: boolean
+  hasCard: boolean
+}
+
+function extremes(points: BalancePoint[], metric: BalanceSeries["metric"]) {
   let low = points[0]
   let high = points[0]
   for (const point of points) {
-    if (point.value < low.value) low = point
-    if (point.value > high.value) high = point
+    if (point[metric] < low[metric]) low = point
+    if (point[metric] > high[metric]) high = point
   }
   return { low, high }
 }
 
-function buildSeries(ledger: Ledger, range: DateRange, counted: Transaction[]): Report["series"] {
-  const posted = ledger.transactions.filter((transaction) => transaction.account === "checking" && transaction.balance !== null)
-  const points: SeriesPoint[] = []
+const toCents = (value: number) => Math.round(value * 100) / 100 || 0
 
-  if (posted.length) {
-    const endOfDay = new Map<string, number>()
-    for (const transaction of posted) if (!endOfDay.has(transaction.date)) endOfDay.set(transaction.date, transaction.balance!)
-    const earliest = posted[posted.length - 1]
-    let carry = posted.find((transaction) => transaction.date < range.start)?.balance ?? earliest.balance! - earliest.amount
-    const opening = carry
-    eachDay(range, (date) => {
-      carry = endOfDay.get(date) ?? carry
-      points.push({ date, value: carry })
-    })
-    return { kind: "balance", points, opening, closing: carry, ...extremes(points) }
+const CASH_KINDS = new Set(["checking", "savings"])
+
+export function buildSeries(ledger: Ledger, range: DateRange, accountIds: ReadonlySet<string>): BalanceSeries {
+  const accounts = ledger.accounts.filter((account) => accountIds.has(account.id))
+  const cashIds = new Set(accounts.filter((account) => CASH_KINDS.has(account.kind)).map((account) => account.id))
+  const sumBalances = (include: (account: LinkedAccount) => boolean) =>
+    accounts.filter(include).reduce((sum, account) => sum + (account.current ?? 0), 0)
+  const cashByDay = new Map<string, number>()
+  const cardByDay = new Map<string, number>()
+  for (const transaction of ledger.transactions) {
+    if (transaction.pending || !accountIds.has(transaction.accountId)) continue
+    // Both legs of a move between two shown cash accounts cancel out, but often post a day apart
+    if (cashIds.has(transaction.accountId) && transaction.transferAccountId && cashIds.has(transaction.transferAccountId)) continue
+    const target = transaction.account === "credit" ? cardByDay : transaction.account === "other" ? null : cashByDay
+    target?.set(transaction.date, (target.get(transaction.date) ?? 0) + transaction.amount)
   }
 
-  const outByDay = new Map<string, number>()
-  for (const transaction of counted)
-    if (transaction.amount < 0) outByDay.set(transaction.date, (outByDay.get(transaction.date) ?? 0) - transaction.amount)
-  let running = 0
-  eachDay(range, (date) => {
-    running += outByDay.get(date) ?? 0
-    points.push({ date, value: running })
-  })
-  return { kind: "spending", points, opening: 0, closing: running, ...extremes(points) }
+  let cash = sumBalances((account) => cashIds.has(account.id))
+  let card = sumBalances((account) => account.kind === "credit")
+  const byDate = new Map<string, BalancePoint>()
+  const before = addDays(range.start, -1)
+  for (let date = ledger.lastDate; date >= before; date = addDays(date, -1)) {
+    byDate.set(date, { date, cash: toCents(cash), card: toCents(card) })
+    cash -= cashByDay.get(date) ?? 0
+    card += cardByDay.get(date) ?? 0
+  }
+
+  const points: BalancePoint[] = []
+  eachDay(range, (date) => points.push(byDate.get(date)!))
+  const hasCash = cashIds.size > 0
+  const metric = hasCash ? "cash" : "card"
+  return {
+    points,
+    opening: byDate.get(before)!,
+    closing: points[points.length - 1],
+    metric,
+    hasCash,
+    hasCard: accounts.some((account) => account.kind === "credit"),
+    ...extremes(points, metric),
+  }
 }
 
 function buildMonths(range: DateRange, counted: Transaction[]): MonthFlow[] {
@@ -221,17 +247,16 @@ function buildSummary(report: Omit<Report, "summary">, subscriptions: Subscripti
 export function buildReport(ledger: Ledger, selection: RangeSelection, subscriptions: Subscription[]): Report {
   const range = resolveRange(selection, ledger)
   const transactions = within(ledger.transactions, range)
-  const counted = transactions.filter((transaction) => isCounted(transaction, ledger.hasCredit))
+  const counted = transactions.filter(isCounted)
   const outflows = counted.filter((transaction) => transaction.amount < 0)
   const inflows = counted.filter((transaction) => transaction.amount > 0)
-  const uncounted = transactions.filter((transaction) => !isCounted(transaction, ledger.hasCredit))
-  const pendingRows = transactions.filter((transaction) => transaction.pending)
+  const uncounted = transactions.filter((transaction) => !isCounted(transaction))
 
   const comparison = previousRange(selection, range)
   const previous =
     comparison && comparison.range.start >= ledger.firstDate
       ? {
-          totals: computeTotals(within(ledger.transactions, comparison.range), comparison.range, ledger.hasCredit),
+          totals: computeTotals(within(ledger.transactions, comparison.range), comparison.range),
           label: comparison.label,
           phrase: comparison.phrase,
         }
@@ -241,10 +266,8 @@ export function buildReport(ledger: Ledger, selection: RangeSelection, subscript
   const partial: Omit<Report, "summary"> = {
     range,
     transactions,
-    totals: computeTotals(transactions, range, ledger.hasCredit),
+    totals: computeTotals(transactions, range),
     previous,
-    series: buildSeries(ledger, range, counted),
-    pending: { count: pendingRows.length, total: pendingRows.reduce((sum, transaction) => sum + transaction.amount, 0) },
     months: buildMonths(range, counted),
     categories: rank(outflows, (transaction) => transaction.category, (transaction) => transaction.category),
     merchants: rank(outflows, merchantKey, (transaction) => transaction.merchant),

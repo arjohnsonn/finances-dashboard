@@ -1,3 +1,4 @@
+import { cadenceFor, median } from "@/lib/cadence"
 import { isCounted } from "@/lib/categories"
 import { addDays, daysBetween } from "@/lib/dates"
 import type { Category, Ledger, Transaction } from "@/lib/types"
@@ -23,20 +24,6 @@ export type Subscription = {
 const SKIPPED = new Set<Category>(["Dining", "Groceries", "Gas & convenience", "Transport", "People", "Cash", "Card payments", "Housing", "Taxes", "Shopping"])
 const POSSIBLE_CATEGORIES = new Set<Category>(["Subscriptions", "Software"])
 
-const CADENCES = [
-  { label: "Weekly", min: 6, max: 8, period: 7 },
-  { label: "Every 2 weeks", min: 13, max: 16, period: 14 },
-  { label: "Monthly", min: 26, max: 35, period: 30.44 },
-  { label: "Quarterly", min: 85, max: 100, period: 91.31 },
-  { label: "Yearly", min: 350, max: 380, period: 365.25 },
-]
-
-const median = (values: number[]) => {
-  const sorted = [...values].sort((a, b) => a - b)
-  const middle = Math.floor(sorted.length / 2)
-  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
-}
-
 function clusterByAmount(charges: Transaction[]) {
   const sorted = [...charges].sort((a, b) => b.amount - a.amount)
   const clusters: Transaction[][] = []
@@ -55,7 +42,7 @@ function evaluate(cluster: Transaction[], asOf: string): Subscription | null {
 
   const intervals = dates.slice(1).map((date, index) => daysBetween(dates[index], date))
   const typical = median(intervals)
-  const cadence = CADENCES.find((entry) => typical >= entry.min && typical <= entry.max)
+  const cadence = cadenceFor(typical)
   if (!cadence) return null
 
   const latest = byDate[byDate.length - 1]
@@ -117,7 +104,7 @@ export function findSubscriptions(ledger: Ledger) {
   const groups = new Map<string, Transaction[]>()
   for (const transaction of ledger.transactions) {
     if (transaction.amount >= 0 || transaction.pending || SKIPPED.has(transaction.category)) continue
-    if (!isCounted(transaction, ledger.hasCredit)) continue
+    if (!isCounted(transaction)) continue
     const key = transaction.merchant.toLowerCase()
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key)!.push(transaction)
