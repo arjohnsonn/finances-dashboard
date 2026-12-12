@@ -7,8 +7,8 @@ import { Input } from "@/components/ui/input"
 import { errorMessage } from "@/lib/api"
 
 const STEPS = [
-  "Connect Chase first and pick your checking account and credit card",
-  "Then connect Capital One for your 360 savings",
+  "Connect a bank and pick the checking, savings and credit card accounts you want to see",
+  "Repeat for each bank you use. You can add more later with Connect",
   "Plaid pulls up to 24 months of history. Older transactions can take a few minutes to arrive, so sync again after connecting",
 ]
 

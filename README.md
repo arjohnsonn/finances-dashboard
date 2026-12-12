@@ -32,7 +32,7 @@ Requires Node 20 or newer and pnpm.
 ### 1. Plaid keys
 
 1. In the [Plaid Dashboard](https://dashboard.plaid.com), get Production access with the Transactions product
-2. Fill in the application profile and company information. Chase needs Plaid's security questionnaire completed before it will connect in Production, and Chase and Capital One may take a few days to enable OAuth access after that
+2. Fill in the application profile and company information. Some banks need Plaid's security questionnaire completed before they connect in Production. Chase is one, and large banks such as Chase and Capital One can take a few days to enable OAuth access after that
 3. Copy your client ID and Production secret into `.env.local` in the project folder:
 
 ```
@@ -50,7 +50,7 @@ pnpm install
 pnpm dev
 ```
 
-Open the URL Vite prints and select **Connect a bank**. You log in to the bank inside Plaid's window, so this app never sees your bank password. Connect Chase and pick both the checking account and the credit card, then connect Capital One for savings.
+Open the URL Vite prints and select **Connect a bank**. You log in to the bank inside Plaid's window, so this app never sees your bank password. Connect each bank you use and pick the checking, savings and credit card accounts to include.
 
 Plaid pulls up to 24 months of history. Older transactions can take a few minutes to arrive, so the dashboard shows a banner until history is complete. Select **Sync now** after a few minutes to get the rest.
 
@@ -62,13 +62,13 @@ Plaid pulls up to 24 months of history. Older transactions can take a few minute
 
 ### 4. Add it to your phone
 
-The dashboard runs on your Mac, so your phone reaches it through [Tailscale](https://tailscale.com), which keeps it private to your own devices.
+Run locally, the dashboard lives on your computer, so your phone reaches it through [Tailscale](https://tailscale.com), which keeps it private to your own devices.
 
 1. In the Tailscale admin console, open **DNS** and turn on **HTTPS Certificates**
-2. On the Mac, with `pnpm dev` running on port 5173, run `tailscale serve --bg 5173`. It prints your dashboard's address, like `https://your-mac.your-tailnet.ts.net`
+2. On your computer, with `pnpm dev` running on port 5173, run `tailscale serve --bg 5173`. It prints your dashboard's address, like `https://your-computer.your-tailnet.ts.net`
 3. On your iPhone, turn on Tailscale, open that address in Safari, tap **Share**, then **Add to Home Screen**
 
-The app only works while the Mac is awake and `pnpm dev` is running. To stop sharing it, run `tailscale serve --https=443 off`. Never use `tailscale funnel` for this, which would put your finances on the public internet. If you host it on Vercel, skip this and add your Vercel address to the home screen instead.
+The app only works while the computer is awake and `pnpm dev` is running. To stop sharing it, run `tailscale serve --https=443 off`. Never use `tailscale funnel` for this, which would put your finances on the public internet. If you host it on Vercel, skip this and add your Vercel address to the home screen instead.
 
 ### 5. Host it on Vercel
 

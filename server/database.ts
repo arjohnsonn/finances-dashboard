@@ -10,6 +10,8 @@ const TAG_BYTES = 16
 const SETUP_LOCK = 72_431
 const MAX_FAILURES = 10
 const FAILURE_WINDOW = "15 minutes"
+const MAX_FAILURES_EVERYWHERE = 50
+const EVERYWHERE_WINDOW = "1 hour"
 
 export function parseTokenKey(text: string | undefined) {
   const key = text ? Buffer.from(text.trim(), "base64") : null
@@ -36,7 +38,7 @@ function decrypt(key: Buffer, value: string) {
 }
 
 export function createDatabaseStore(url: string, key: Buffer) {
-  const sql = postgres(url, { max: 1, idle_timeout: 20, connect_timeout: 10, prepare: false, onnotice: () => {} })
+  const sql = postgres(url, { max: 1, idle_timeout: 20, connect_timeout: 10, query_timeout: 20, prepare: false, onnotice: () => {} })
   let ready: Promise<unknown> | null = null
 
   const setup = () =>
@@ -77,12 +79,17 @@ export function createDatabaseStore(url: string, key: Buffer) {
     })
   }
 
-  const blockedFor = async (ip: string) => {
+  const signInBlock = async (ip: string) => {
     await setup()
+    const [everywhere] = await sql<Array<{ failures: number; seconds: number | null }>>`
+      select coalesce(sum(failures), 0)::int as failures,
+        extract(epoch from min(first_at) + ${EVERYWHERE_WINDOW}::interval - now())::float8 as seconds
+      from login_failures where first_at > now() - ${EVERYWHERE_WINDOW}::interval`
+    if (everywhere && everywhere.failures >= MAX_FAILURES_EVERYWHERE) return { everyone: true, seconds: Math.max(everywhere.seconds ?? 0, 60) }
     const [row] = await sql<Array<{ failures: number; seconds: number }>>`
       select failures, extract(epoch from first_at + ${FAILURE_WINDOW}::interval - now())::float8 as seconds
       from login_failures where ip = ${ip}`
-    return row && row.failures >= MAX_FAILURES && row.seconds > 0 ? row.seconds : null
+    return row && row.failures >= MAX_FAILURES && row.seconds > 0 ? { everyone: false, seconds: row.seconds } : null
   }
 
   const recordFailure = async (ip: string) => {
@@ -99,7 +106,7 @@ export function createDatabaseStore(url: string, key: Buffer) {
     await sql`delete from login_failures where ip = ${ip}`
   }
 
-  return { read, update, blockedFor, recordFailure, clearFailures, close: () => sql.end({ timeout: 5 }) }
+  return { read, update, signInBlock, recordFailure, clearFailures, close: () => sql.end({ timeout: 5 }) }
 }
 
 export type DatabaseStore = ReturnType<typeof createDatabaseStore>

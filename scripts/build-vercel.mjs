@@ -4,7 +4,21 @@ import { build } from "vite"
 const OUTPUT = ".vercel/output"
 const FUNCTION = `${OUTPUT}/functions/api.func`
 
+const contentSecurityPolicy = [
+  "default-src 'self' https://cdn.plaid.com/ data: blob:",
+  "script-src 'self' 'unsafe-inline' https://cdn.plaid.com/link/v2/stable/link-initialize.js",
+  "style-src 'self' 'unsafe-inline'",
+  "frame-src https://cdn.plaid.com/",
+  "connect-src 'self' https://production.plaid.com/ https://sandbox.plaid.com/",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ")
+
 const headers = {
+  "Content-Security-Policy": contentSecurityPolicy,
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "same-origin",

@@ -241,8 +241,16 @@ export function createFinanceApi(env: Env) {
   async function signIn(req: IncomingMessage, res: ServerResponse) {
     if (!database) throw new HttpError(404, "Not found")
     const ip = clientIp(req, behindVercel)
-    const wait = await database.blockedFor(ip)
-    if (wait) throw new HttpError(429, `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} minutes`)
+    const block = await database.signInBlock(ip)
+    if (block) {
+      const minutes = Math.ceil(block.seconds / 60)
+      throw new HttpError(
+        429,
+        block.everyone
+          ? `Sign-in is paused for everyone after too many wrong passwords. Try again in ${minutes} minutes. Devices already signed in still work`
+          : `Too many wrong passwords. Try again in ${minutes} minutes`,
+      )
+    }
     const body = await readJson(req)
     const password = isRecord(body) && typeof body.password === "string" ? body.password : ""
     if (!passwordMatches(password, appPassword)) {
@@ -250,7 +258,7 @@ export function createFinanceApi(env: Env) {
       throw new HttpError(401, "That password isn't right", "WRONG_PASSWORD")
     }
     await database.clearFailures(ip)
-    res.setHeader("Set-Cookie", sessionCookie(sessionSecret))
+    res.setHeader("Set-Cookie", sessionCookie(sessionSecret, appPassword))
     return { signedIn: true }
   }
 
@@ -309,13 +317,19 @@ export function createFinanceApi(env: Env) {
         res.setHeader("Set-Cookie", signedOutCookie)
         return send(req, res, 200, { signedIn: false })
       }
-      if (hosted && !hasSession(req, sessionSecret)) throw new HttpError(401, "Sign in to see your finances", "SIGNED_OUT")
+      if (hosted && !hasSession(req, sessionSecret, appPassword)) throw new HttpError(401, "Sign in to see your finances", "SIGNED_OUT")
       send(req, res, 200, await route(req, method, path))
     } catch (error) {
       const plaidError = plaidErrorOf(error)
       const status = error instanceof HttpError ? error.status : plaidError ? 502 : 500
-      const message = error instanceof HttpError ? error.message : (plaidError?.message ?? (error instanceof Error ? error.message : "Something went wrong"))
-      if (status >= 500) console.error(`[FinancesAPI] ${method} ${path} failed: ${plaidError?.code ?? message}`)
+      const detailed = !hosted || (!hostedProblem && hasSession(req, sessionSecret, appPassword))
+      const message =
+        error instanceof HttpError
+          ? error.message
+          : detailed
+            ? (plaidError?.message ?? (error instanceof Error ? error.message : "Something went wrong"))
+            : "Something went wrong. Try again in a minute"
+      if (status >= 500) console.error(`[FinancesAPI] ${method} ${path} failed: ${plaidError?.code ?? (error instanceof Error ? error.message : message)}`)
       send(req, res, status, { error: message, code: error instanceof HttpError ? error.code : plaidError?.code })
     }
   }
