@@ -48,6 +48,8 @@ export const FILING_STATUSES = ["single", "joint", "head"] as const
 
 export type FilingStatus = (typeof FILING_STATUSES)[number]
 
+export const FILING_LABELS: Record<FilingStatus, string> = { single: "Single", joint: "Married filing jointly", head: "Head of household" }
+
 export type TaxSettings = { withheld: boolean; filingStatus: FilingStatus; expenses: number; deductions: number; paymentYears: Record<string, number> }
 
 export type HourlyPay = { rate: number; minHours: number; maxHours: number; overtimeAfter: number; overtimeRate: number }

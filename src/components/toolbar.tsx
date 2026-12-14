@@ -1,5 +1,6 @@
-import { Landmark, Plus, RefreshCw } from "lucide-react"
-import { useState } from "react"
+import { ClipboardCopy, Landmark, Plus, RefreshCw } from "lucide-react"
+import { useMemo, useState } from "react"
+import { toast } from "sonner"
 
 import {
   AlertDialog,
@@ -18,8 +19,9 @@ import { GlassToggleGroup, GlassToggleGroupItem } from "@/components/ui/glasscn/
 import { SignOutButton } from "@/components/connect-panel"
 import { Popover, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import type { AiExport, ExportRange } from "@/lib/ai-export"
 import type { LinkedAccount, LinkedItem } from "@/lib/finance-data"
-import { formatAgo, formatMonth, plural } from "@/lib/format"
+import { formatAgo, formatCount, formatMonth, plural } from "@/lib/format"
 import { accountLabel, KIND_LABEL } from "@/lib/ledger"
 import type { Preset, RangeSelection } from "@/lib/report"
 import { cn } from "@/lib/utils"
@@ -40,6 +42,15 @@ const PRESETS: Array<{ value: Preset; label: string; name: string }> = [
   { value: "1y", label: "1Y", name: "Last 12 months" },
   { value: "all", label: "All", name: "All activity" },
 ]
+
+const EXPORT_RANGES: Array<{ value: ExportRange; label: string; name: string }> = [
+  { value: "none", label: "None", name: "No transactions" },
+  { value: "3m", label: "3M", name: "Last 90 days" },
+  { value: "1y", label: "1Y", name: "Last 12 months" },
+  { value: "all", label: "All", name: "All transactions" },
+]
+
+const CHARS_PER_TOKEN = 4
 
 
 const capsule = "rounded-full bg-[rgb(30_32_37/0.6)] p-1 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.6)]"
@@ -62,6 +73,7 @@ type ToolbarProps = {
   onReconnect: (itemId: string) => void
   onRemove: (itemId: string) => Promise<void>
   onSignOut: (() => void) | null
+  exportFor: ((range: ExportRange) => AiExport) | null
 }
 
 type ConnectionsProps = Pick<ToolbarProps, "items" | "accounts" | "connecting" | "onReconnect" | "onSignOut"> & { onAskRemove: (item: LinkedItem) => void }
@@ -146,6 +158,84 @@ function ConnectionsPopover({ items, accounts, connecting, onReconnect, onSignOu
               }}
             />
           </div>
+        )}
+      </GlassPopoverContent>
+    </Popover>
+  )
+}
+
+function tokenEstimate(text: string) {
+  const tokens = Math.ceil(text.length / CHARS_PER_TOKEN)
+  return tokens < 1000 ? `${formatCount(tokens)} tokens` : `${formatCount(Math.round(tokens / 1000))}k tokens`
+}
+
+function ExportPopover({ exportFor }: { exportFor: (range: ExportRange) => AiExport }) {
+  const [open, setOpen] = useState(false)
+  const [range, setRange] = useState<ExportRange>("3m")
+  const [blocked, setBlocked] = useState(false)
+  const result = useMemo(() => (open ? exportFor(range) : null), [open, range, exportFor])
+
+  const copy = async () => {
+    if (!result) return
+    try {
+      await navigator.clipboard.writeText(result.text)
+      setOpen(false)
+      toast.success("Copied for AI", { id: "ai-export", description: "Paste it into ChatGPT or Claude, then ask your question" })
+    } catch (error) {
+      console.warn(`[AiExport] Clipboard write failed: ${error instanceof Error ? error.message : String(error)}`)
+      setBlocked(true)
+      toast.error("The browser blocked copying", { id: "ai-export", description: "Select the text in the box and copy it with ⌘C or Ctrl+C" })
+    }
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger aria-label="Copy for AI" className={cn(capsuleButton, "data-popup-open:bg-white/[0.08] data-popup-open:text-ink")}>
+        <ClipboardCopy aria-hidden className="size-4" strokeWidth={1.5} />
+        <span className="hidden sm:inline">Copy for AI</span>
+      </PopoverTrigger>
+      <GlassPopoverContent
+        align="end"
+        sideOffset={10}
+        liquidProps={{ blur: 18, refraction: 18, bezel: 0.12, saturation: 1.5 }}
+        className="w-[min(22rem,calc(100vw-2rem))] gap-0 rounded-[20px] bg-[rgb(28_29_32/0.78)] p-4 shadow-[0_24px_48px_-16px_rgb(0_0_0/0.7)]"
+      >
+        <p className="text-[14px] font-medium text-ink">Copy for AI</p>
+        <p className="mt-1 text-[13px] leading-5 text-ink-3">
+          Your accounts, forecast, taxes, plan, credit and the last 12 months of spending, ready to paste into ChatGPT or Claude
+        </p>
+        <p className="mt-4 text-[13px] text-ink-2">Transactions to include</p>
+        <GlassToggleGroup
+          {...glassProps}
+          aria-label="Transactions to include"
+          value={range}
+          onValueChange={(value) => value && setRange(value as ExportRange)}
+          className={cn(capsule, "mt-2 self-start")}
+        >
+          {EXPORT_RANGES.map((option) => (
+            <GlassToggleGroupItem key={option.value} value={option.value} aria-label={option.name} className="px-3.5 py-1.5 text-[13px]">
+              {option.label}
+            </GlassToggleGroupItem>
+          ))}
+        </GlassToggleGroup>
+        {result && (
+          <p className="mt-3 text-[12px] text-ink-3">
+            {range === "none" ? "Summary only" : plural(result.transactions, "transaction")}, about {tokenEstimate(result.text)}
+          </p>
+        )}
+        <Button onClick={() => void copy()} disabled={!result} className="mt-4 h-9 w-full gap-1.5 rounded-full text-[14px]">
+          <ClipboardCopy aria-hidden className="size-4" strokeWidth={1.75} />
+          Copy
+        </Button>
+        {blocked && result && (
+          <textarea
+            readOnly
+            autoFocus
+            value={result.text}
+            aria-label="Text to copy for AI"
+            onFocus={(event) => event.currentTarget.select()}
+            className="mt-3 h-32 w-full resize-none rounded-lg border border-white/[0.09] bg-white/[0.05] p-2 font-mono text-[11px] leading-4 text-ink-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          />
         )}
       </GlassPopoverContent>
     </Popover>
@@ -256,9 +346,10 @@ export function Toolbar(props: ToolbarProps) {
           onSignOut={props.onSignOut}
           onAskRemove={setRemoving}
         />
-        <button type="button" onClick={onSync} disabled={syncing} className={capsuleButton}>
+        {props.exportFor && <ExportPopover exportFor={props.exportFor} />}
+        <button type="button" onClick={onSync} disabled={syncing} aria-label={syncing ? "Syncing" : "Sync"} className={capsuleButton}>
           <RefreshCw aria-hidden className={cn("size-4", syncing && "animate-spin")} strokeWidth={1.5} />
-          {syncing ? "Syncing" : "Sync"}
+          <span className="hidden sm:inline">{syncing ? "Syncing" : "Sync"}</span>
         </button>
         <Button onClick={onConnect} disabled={connecting} className="h-9 gap-1.5 rounded-full px-4 text-[14px]">
           <Plus aria-hidden className="size-4" strokeWidth={1.75} />

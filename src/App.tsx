@@ -26,6 +26,7 @@ import { Toolbar, type View } from "@/components/toolbar"
 import { Toaster } from "@/components/ui/sonner"
 import { useFinances, type Finances } from "@/hooks/use-finances"
 import { usePlaidConnect, type PlaidConnect } from "@/hooks/use-plaid-connect"
+import { buildAiExport, type ExportRange } from "@/lib/ai-export"
 import { buildCredit, type CreditOverview } from "@/lib/credit"
 import { todayISO } from "@/lib/dates"
 import type { FinanceState, LinkedItem } from "@/lib/finance-data"
@@ -179,6 +180,10 @@ function Dashboard({ state, finances, connect }: { state: FinanceState; finances
   const report = useMemo(() => (ledger ? buildReport(ledger, activeSelection, subscriptions) : null), [ledger, activeSelection, subscriptions])
   const dailySpend = outlook?.forecast?.dailySpend ?? 0
   const credit = useMemo(() => buildCredit(state.credit, accounts, ledger, dailySpend, today), [state.credit, accounts, ledger, dailySpend, today])
+  const exportFor = useMemo(
+    () => (ledger && outlook ? (range: ExportRange) => buildAiExport({ state, ledger, outlook, credit, subscriptions }, range) : null),
+    [state, ledger, outlook, credit, subscriptions],
+  )
 
   const institutions = [...new Set(state.items.map((item) => item.institution))]
   const lastSynced = state.items.map((item) => item.lastSyncedAt).filter(Boolean).sort().at(-1) ?? null
@@ -214,6 +219,7 @@ function Dashboard({ state, finances, connect }: { state: FinanceState; finances
         onReconnect={(itemId) => void connect.start(itemId)}
         onRemove={finances.removeItem}
         onSignOut={state.hosted ? () => void finances.signOut() : null}
+        exportFor={exportFor}
       />
 
       <Notices items={state.items} connect={connect} finances={finances} />

@@ -7,7 +7,7 @@ import { daysBetween } from "@/lib/dates"
 import { parsePlan, type HourlyPay, type Plan } from "@/lib/finance-data"
 import { formatCount, formatDay, formatIn, formatMoney, formatPercent } from "@/lib/format"
 import { hourlyPaycheck, type HourlyPaycheck } from "@/lib/income"
-import type { Outlook } from "@/lib/outlook"
+import { nextPaycheck, safeToSpend, type Outlook } from "@/lib/outlook"
 import { splitPaycheck } from "@/lib/plan"
 import { cn } from "@/lib/utils"
 
@@ -147,25 +147,8 @@ function HourlyEditor({ plan, periodDays, onSave, onDone }: { plan: Plan; period
   )
 }
 
-function nextPaycheck({ pay, paychecks, typicalPaycheck }: Outlook) {
-  const first = pay[0]
-  if (first) {
-    const sameDay = pay.filter((event) => event.date === first.date)
-    return {
-      date: first.date,
-      from: sameDay.map((event) => event.source).join(" and "),
-      amount: sameDay.reduce((sum, event) => sum + event.amount, 0),
-    }
-  }
-  if (!paychecks.length) return null
-  return { date: null, from: null, amount: typicalPaycheck }
-}
-
 function SafeToSpend({ outlook, until }: { outlook: Outlook; until: string }) {
-  const { balances, forecast, today } = outlook
-  const dueFirst = forecast?.events.filter((event) => event.checking < 0 && event.date < until) ?? []
-  const safe = balances.checking - balances.cardOwed + balances.pending + dueFirst.reduce((sum, event) => sum + event.checking, 0)
-  const days = Math.max(1, daysBetween(today, until))
+  const { amount: safe, perDay, billsDue } = safeToSpend(outlook, until)
 
   return (
     <div className="mt-5 border-t border-hairline pt-5">
@@ -173,8 +156,8 @@ function SafeToSpend({ outlook, until }: { outlook: Outlook; until: string }) {
       <p className={cn("mt-1 text-[28px] leading-8 font-medium", safe < 0 ? "text-loss" : "text-ink")}>{formatMoney(safe)}</p>
       <p className="mt-1 text-[13px] leading-5 text-ink-3">
         {safe < 0
-          ? `Checking won't cover the card balance${dueFirst.length ? " and bills due" : ""} before your next paycheck`
-          : `About ${formatMoney(safe / days)} a day`}
+          ? `Checking won't cover the card balance${billsDue ? " and bills due" : ""} before your next paycheck`
+          : `About ${formatMoney(perDay)} a day`}
       </p>
     </div>
   )

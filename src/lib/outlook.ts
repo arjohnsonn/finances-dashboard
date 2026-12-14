@@ -1,5 +1,5 @@
 import { median } from "@/lib/cadence"
-import { addDays, MONTH_DAYS } from "@/lib/dates"
+import { addDays, daysBetween, MONTH_DAYS } from "@/lib/dates"
 import type { FinanceState } from "@/lib/finance-data"
 import { balancesOf, buildForecast, HORIZON_DAYS } from "@/lib/forecast"
 import { findIncomeSources, hourlyPaycheck, mainPaySource, paychecksOf, projectPay } from "@/lib/income"
@@ -49,3 +49,23 @@ export function buildOutlook(state: FinanceState, ledger: Ledger, subscriptions:
 }
 
 export type Outlook = ReturnType<typeof buildOutlook>
+
+export function nextPaycheck({ pay, paychecks, typicalPaycheck }: Outlook) {
+  const first = pay[0]
+  if (first) {
+    const sameDay = pay.filter((event) => event.date === first.date)
+    return {
+      date: first.date,
+      from: sameDay.map((event) => event.source).join(" and "),
+      amount: sameDay.reduce((sum, event) => sum + event.amount, 0),
+    }
+  }
+  if (!paychecks.length) return null
+  return { date: null, from: null, amount: typicalPaycheck }
+}
+
+export function safeToSpend({ balances, forecast, today }: Outlook, until: string) {
+  const dueFirst = forecast?.events.filter((event) => event.checking < 0 && event.date < until) ?? []
+  const amount = balances.checking - balances.cardOwed + balances.pending + dueFirst.reduce((sum, event) => sum + event.checking, 0)
+  return { amount, perDay: amount / Math.max(1, daysBetween(today, until)), billsDue: dueFirst.length > 0 }
+}

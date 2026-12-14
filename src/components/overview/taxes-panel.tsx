@@ -7,14 +7,13 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { GlassToggleGroup, GlassToggleGroupItem } from "@/components/ui/glasscn/glass-toggle-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { daysBetween } from "@/lib/dates"
-import { FILING_STATUSES, parsePlan, type FilingStatus, type Plan } from "@/lib/finance-data"
+import { FILING_LABELS, FILING_STATUSES, parsePlan, type FilingStatus, type Plan } from "@/lib/finance-data"
 import { formatIn, formatMoney, formatShortDay } from "@/lib/format"
 import type { TaxOutlook, TaxPayment } from "@/lib/taxes"
 import { cn } from "@/lib/utils"
 
 type SavePlan = (plan: Plan) => Promise<boolean>
 
-const FILING_LABELS: Record<FilingStatus, string> = { single: "Single", joint: "Married filing jointly", head: "Head of household" }
 
 const FILING_NOTES: Record<FilingStatus, string> = { single: "filing single", joint: "married filing jointly", head: "head of household" }
 
